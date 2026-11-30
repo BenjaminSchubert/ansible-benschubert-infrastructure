@@ -6,6 +6,7 @@ benschubert
 br
 cli
 dport
+entrypoint
 github
 Grafana
 hardcoded
@@ -39,4 +40,5 @@ udp
 uri
 url
 urls
+websecure
 webserver

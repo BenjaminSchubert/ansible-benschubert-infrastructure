@@ -39,6 +39,9 @@ entryPoints:
         allowEncodedPercent: false
         allowEncodedQuestionMark: false
       tls: { {%- if ingress_traefik_default_certificates_resolver %}certresolver: default{% endif -%} }
+{% if ingress_traefik_web_secure_extra_configuration | default(false) %}
+    {{ ingress_traefik_web_secure_extra_configuration | to_yaml | indent(4) | default("") }}
+{% endif %}
   metrics:
     http:
       aliasHeadersStrategy: "reject"
