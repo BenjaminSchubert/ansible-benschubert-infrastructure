@@ -41,13 +41,11 @@ key:
 from typing import NoReturn
 
 from ansible.module_utils.basic import AnsibleModule
-from ansible_collections.benschubert.infrastructure.plugins.module_utils.authentik import (
-    Authentik,
-    get_base_arguments,
-)
+
+from ..module_utils.authentik import Authentik, get_base_arguments  # noqa: TID252
 
 
-def main() -> NoReturn:  # type: ignore[misc]
+def main() -> NoReturn:
     argument_spec = {
         **get_base_arguments(include_state=False),
         "token": {"type": "str", "required": True},
@@ -61,6 +59,8 @@ def main() -> NoReturn:  # type: ignore[misc]
 
     authentik = Authentik(module, "/api/v3/core/tokens/")
     result = authentik.request(f"{module.params['token']}/view_key/")
+    if result is None:
+        module.fail_json("Requested token does not exist")
     module.exit_json(changed=False, key=result["key"])
 
 

@@ -56,13 +56,11 @@ data:
 from typing import NoReturn
 
 from ansible.module_utils.basic import AnsibleModule
-from ansible_collections.benschubert.infrastructure.plugins.module_utils.authentik import (
-    Authentik,
-    get_base_arguments,
-)
+
+from ..module_utils.authentik import Authentik, get_base_arguments  # noqa: TID252
 
 
-def main() -> NoReturn:  # type: ignore[misc]
+def main() -> NoReturn:
     argument_spec = get_base_arguments(include_state=False)
     argument_spec["name"] = {"type": "str", "required": True}
 

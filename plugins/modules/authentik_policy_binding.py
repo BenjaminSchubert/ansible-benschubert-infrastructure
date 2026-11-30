@@ -101,14 +101,11 @@ EXAMPLES = """
 from typing import Any, NoReturn, cast
 
 from ansible.module_utils.basic import AnsibleModule
-from ansible_collections.benschubert.infrastructure.plugins.module_utils.authentik import (
-    Authentik,
-    execute,
-    get_base_arguments,
-)
+
+from ..module_utils.authentik import Authentik, execute, get_base_arguments  # noqa: TID252
 
 
-def main() -> NoReturn:  # type: ignore[misc]
+def main() -> NoReturn:
     argument_spec = get_base_arguments()
     argument_spec["binding"] = {
         "type": "dict",
@@ -136,11 +133,8 @@ def main() -> NoReturn:  # type: ignore[misc]
     # The Authentik API doesn't allow search by group or user
     def find(authentik: Authentik) -> dict[str, Any] | None:
         if binding["policy"] is not None:
-            return cast(
-                "dict[str, Any] | None",
-                authentik.get_one(
-                    {"target": binding["target"], "policy": binding["policy"]}
-                ),
+            return authentik.get_one(
+                {"target": binding["target"], "policy": binding["policy"]}
             )
 
         resp = authentik.request(queryparams={"target": binding["target"]})

@@ -59,18 +59,20 @@ warn_no_return = true
 warn_return_any = true
 warn_unused_configs = true
 warn_unused_ignores = true
-
-[[tool.mypy.overrides]]
-module = "ansible_collections.benschubert.infrastructure.*"
-ignore_missing_imports = true
+untyped_calls_exclude = [
+    "ansible.module_utils.basic.AnsibleModule",
+    "ansible.module_utils.urls.fetch_url",
+    "testinfra.modules.interface.Interface.default",
+]
 
 [[tool.mypy.overrides]]
 module = "ansible.module_utils.*"
-ignore_missing_imports = true
+follow_untyped_imports = true
 
 [[tool.mypy.overrides]]
 module = "testinfra.*"
-ignore_missing_imports = true
+follow_untyped_imports = true
+
 
 ##
 # Pylint
