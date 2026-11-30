@@ -118,13 +118,13 @@ data:
 from typing import Any, NoReturn
 
 from ansible.module_utils.basic import AnsibleModule
-from ansible_collections.benschubert.infrastructure.plugins.module_utils.authentik import (
-    execute,
-    get_base_arguments,
-)
+
+from ..module_utils.authentik import execute, get_base_arguments  # noqa: TID252
 
 
-def _compare(existing: dict[str, Any], final: dict[str, Any]) -> bool:
+def _compare(
+    existing: dict[str, Any] | None, final: dict[str, Any] | None
+) -> bool:
     if existing is not None:
         existing["property_mappings"] = sorted(existing["property_mappings"])
     if final is not None:
@@ -132,7 +132,7 @@ def _compare(existing: dict[str, Any], final: dict[str, Any]) -> bool:
     return existing == final
 
 
-def main() -> NoReturn:  # type: ignore[misc]
+def main() -> NoReturn:
     argument_spec = get_base_arguments()
     argument_spec["provider"] = {
         "type": "dict",

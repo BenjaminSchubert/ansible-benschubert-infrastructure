@@ -44,7 +44,7 @@ class Authentik:
         self._timeout = module.params["timeout"]
         self._api_slug = api_slug
 
-    def request(  # type: ignore[return]  # noqa: RET503
+    def request(  # noqa: RET503
         self,
         endpoint: str = "",
         data: dict[str, Any] | None = None,
@@ -96,7 +96,7 @@ class Authentik:
             f" {info.get('body', info.get('msg'))}",
         )
 
-    def get_one(  # type: ignore[return]  # noqa: RET503
+    def get_one(  # noqa: RET503
         self,
         queryparams: dict[str, str],
     ) -> dict[str, Any] | None:
@@ -170,7 +170,7 @@ def _compare(
     return existing == final
 
 
-def execute(  # type: ignore[misc]
+def execute(
     module: AnsibleModule,
     api_slug: str,
     pk_name: str,

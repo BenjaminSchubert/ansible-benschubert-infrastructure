@@ -58,13 +58,11 @@ import copy
 from typing import NoReturn
 
 from ansible.module_utils.basic import AnsibleModule
-from ansible_collections.benschubert.infrastructure.plugins.module_utils.authentik import (
-    Authentik,
-    get_base_arguments,
-)
+
+from ..module_utils.authentik import Authentik, get_base_arguments  # noqa: TID252
 
 
-def main() -> NoReturn:  # type: ignore[misc]
+def main() -> NoReturn:
     argument_spec = get_base_arguments()
     argument_spec["group_pk"] = {"type": "str", "required": True}
     argument_spec["user_pk"] = {"type": "str", "required": True}
@@ -80,6 +78,9 @@ def main() -> NoReturn:  # type: ignore[misc]
     authentik = Authentik(module, "/api/v3/core/users/")
 
     user = authentik.get(f"{user_pk}/")
+    if user is None:
+        module.fail_json(msg="Requested user does not exist")
+
     final_state = copy.deepcopy(user)
 
     if module.params["state"] == "absent":

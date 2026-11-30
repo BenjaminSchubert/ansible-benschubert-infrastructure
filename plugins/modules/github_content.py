@@ -64,7 +64,7 @@ from ansible.module_utils.basic import AnsibleModule
 from ansible.module_utils.urls import fetch_url
 
 
-def main() -> NoReturn:  # type: ignore[misc]
+def main() -> NoReturn:
     module = AnsibleModule(
         argument_spec={
             "owner": {"type": "str", "required": True},

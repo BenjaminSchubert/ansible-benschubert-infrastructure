@@ -1,12 +1,16 @@
 from collections.abc import Iterator
 from http import HTTPStatus
-from typing import Any, TypedDict, cast
+from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 import pytest
 import requests
 from testinfra.host import Host
 
 from . import HostVerifyAdapter
+
+if TYPE_CHECKING:
+    from testinfra.modules.ansible import Ansible
+    from testinfra.modules.interface import Interface
 
 
 class _TCache(TypedDict, total=False):
@@ -23,7 +27,9 @@ def cache() -> _TCache:
 @pytest.fixture(scope="module")
 def hostvars(host: Host, cache: _TCache) -> dict[str, Any]:
     if "hostvars" not in cache:
-        ret = host.ansible("debug", "var=hostvars[inventory_hostname]")
+        ret = cast("Ansible", host.ansible)(
+            "debug", "var=hostvars[inventory_hostname]"
+        )
         cache["hostvars"] = ret["hostvars[inventory_hostname]"]
 
     return cache["hostvars"]
@@ -42,7 +48,7 @@ def https_port(hostvars: dict[str, Any]) -> int:
 @pytest.fixture(scope="module")
 def ip(host: Host, cache: _TCache) -> str:
     if "ip" not in cache:
-        cache["ip"] = host.interface.default().addresses[0]
+        cache["ip"] = cast("Interface", host.interface).default().addresses[0]
 
     return cache["ip"]
 
