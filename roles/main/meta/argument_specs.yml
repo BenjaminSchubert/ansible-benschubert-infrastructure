@@ -324,6 +324,10 @@ argument_specs:
         description:
           - Whether the TLS certificate to access the Traefik should be
             validated or not
+      ingress_traefik_web_secure_extra_configuration:
+        type: dict
+        description:
+          - Additional configuration entries to put under the websecure entrypoint
       ingress_traefik_4xx_alerts_exclude_services:
         type: list
         default: []

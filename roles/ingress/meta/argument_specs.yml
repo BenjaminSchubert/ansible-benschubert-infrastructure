@@ -95,6 +95,10 @@ argument_specs:
             <key: value>"
           - The key of each secret will be set as an environment variable
             pointing to the secret containing the value
+      ingress_traefik_web_secure_extra_configuration:
+        type: dict
+        description:
+          - Additional configuration entries to put under the websecure entrypoint
       ingress_traefik_4xx_alerts_exclude_services:
         type: list
         default: []
