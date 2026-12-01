@@ -63,6 +63,15 @@ groups:
       summary: Prometheus large scrape {{ log_instance }}
       description: Prometheus has many scrapes that exceed the sample limit\n  {{ log_values_and_labels }}
 
+  - alert: PrometheusLargeScrapeBodySize
+    expr: increase(prometheus_target_scrapes_exceeded_body_size_limit_total{job="{{ job_name }}"}[10m]) > 0
+    for: 0m
+    labels:
+      severity: warning
+    annotations:
+      summary: Prometheus large scrape body {{ log_instance }}
+      description: Prometheus has many scrapes that exceed the body size limit\n  {{ log_values_and_labels }}
+
   ##
   # Alloy
   ##
@@ -92,6 +101,42 @@ groups:
     annotations:
       summary: Grafana Alloy target scrape duplicate {{ log_instance }}
       description: Grafana Alloy had samples rejected due to duplicate timestamps but different values\n  {{ log_values_and_labels }}
+
+  - alert: AlloyRemoteWriteFailures
+    expr: increase(prometheus_remote_storage_samples_failed_total{job="{{ job_name }}"}[10m]) > 0
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: Alloy remote write is failing {{ log_instance }}
+      description: Alloy failed to send samples to remote storage.\n  {{ log_values_and_labels }}
+
+  - alert: AlloyRemoteWriteDropped
+    expr: increase(prometheus_remote_storage_samples_dropped_total{job="{{ job_name }}"}[10m]) > 0
+    for: 0m
+    labels:
+      severity: critical
+    annotations:
+      summary: Alloy dropped remote write samples {{ log_instance }}
+      description: Alloy dropped samples (unrecoverable loss).\n  {{ log_values_and_labels }}
+
+  - alert: AlloyRemoteWriteLagging
+    expr: (time() - prometheus_remote_storage_queue_highest_sent_timestamp_seconds{job="{{ job_name }}"}) > 120
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: Alloy remote write is lagging {{ log_instance }}
+      description: The newest successfully delivered sample is more than 2 minutes old.\n  {{ log_values_and_labels }}
+
+  - alert: AlloyWalCorruption
+    expr: increase(prometheus_wal_corruptions_total{job="{{ job_name }}"}[1h]) > 0
+    for: 0m
+    labels:
+      severity: critical
+    annotations:
+      summary: Alloy WAL corruption {{ log_instance }}
+      description: Grafana Alloy hit WAL corruption; data loss possible.\n  {{ log_values_and_labels }}
 
 {% for endpoint in monitoring_agent_prometheus_endpoints %}
 {% if endpoint.alerting_rules_template | default(false) %}
