@@ -11,7 +11,7 @@ groups:
   ##
   - alert: AlloyPrometheusJobMissing
     expr: absent(up{job="{{ job_name }}"})
-    for: 0m
+    for: 3m
     labels:
       severity: critical
     annotations:
@@ -20,7 +20,7 @@ groups:
 
   - alert: InstanceDown
     expr: up{job="{{ job_name }}"} == 0
-    for: 0m
+    for: 3m
     labels:
       severity: critical
     annotations:
@@ -104,7 +104,7 @@ groups:
   {% set instance_label = "postgresql://" + instance.instance + ":5432/" + instance.database -%}
   - alert: PostgresExporterMissing
     expr: absent(up{instance="{{ instance_label }}"})
-    for: 0m
+    for: 3m
     labels:
       severity: critical
     annotations:
@@ -112,17 +112,17 @@ groups:
       description: A PostgreSQL Prometheus job did not report metrics\n  {{ log_values_and_labels }}
 
   - alert: PostgresExporterDown
-    expr: up{instance="{{ instance.instance }}"} == 1
-    for: 0m
+    expr: up{instance="{{ instance_label }}"} == 0
+    for: 3m
     labels:
       severity: critical
     annotations:
       summary: PostgreSQL Exporter down {{ log_instance }}
       description: The PostgreSQL Prometheus exporter for {{ log_instance }} is down\n  {{ log_values_and_labels }}
 
-  - alert: PostgreDown
+  - alert: PostgresDown
     expr: pg_up{instance="{{ instance_label }}"} == 0
-    for: 0m
+    for: 3m
     labels:
       severity: critical
     annotations:
@@ -156,7 +156,7 @@ groups:
   {% for instance in monitoring_agent_redis_instances -%}
   - alert: RedisAgentMissing
     expr: absent(redis_up{instance="{{ instance.name }}"})
-    for: 0m
+    for: 3m
     labels:
       severity: critical
     annotations:
@@ -165,7 +165,7 @@ groups:
 
   - alert: RedisDown
     expr: redis_up{instance="{{ instance.name }}"} == 0
-    for: 0m
+    for: 3m
     labels:
       severity: critical
     annotations:
