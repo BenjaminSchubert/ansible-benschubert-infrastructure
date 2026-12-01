@@ -27,6 +27,15 @@ groups:
       summary: An instance is down {{ log_instance }}
       description: An instance is down.\n  {{ log_values_and_labels }}
 
+  - alert: InstanceCrashLooping
+    expr: changes(up{job="{{ job_name }}"}[15m]) > 5
+    for: 0m
+    labels:
+      severity: critical
+    annotations:
+      summary: A scrape target is crash looping {{ log_instance }}
+      description: A Prometheus target changed state more than 5 times in 15 minutes. It might be crashlooping.\n  {{ log_values_and_labels }}
+
   - alert: PrometheusTemplateTextExpansionFailures
     expr: increase(prometheus_template_text_expansion_failures_total{job="{{ job_name }}"}[3m]) > 0
     for: 0m
@@ -120,6 +129,15 @@ groups:
       summary: PostgreSQL Exporter down {{ log_instance }}
       description: The PostgreSQL Prometheus exporter for {{ log_instance }} is down\n  {{ log_values_and_labels }}
 
+  - alert: PostgresExporterCrashLooping
+    expr: changes(up{instance="{{ instance_label }}"}[15m]) > 5
+    for: 0m
+    labels:
+      severity: critical
+    annotations:
+      summary: A scrape target is crash looping {{ log_instance }}
+      description: A PostgreSQL exporter target changed state more than 5 times in 15 minutes. It might be crashlooping.\n  {{ log_values_and_labels }}
+
   - alert: PostgresDown
     expr: pg_up{instance="{{ instance_label }}"} == 0
     for: 3m
@@ -128,6 +146,15 @@ groups:
     annotations:
       summary: PostgreSQL down {{ log_instance }}
       description: PostgreSQL instance is down\n  {{ log_values_and_labels }}
+
+  - alert: PostgresCrashLooping
+    expr: changes(pg_up{instance="{{ instance_label }}"}[15m]) > 5
+    for: 0m
+    labels:
+      severity: critical
+    annotations:
+      summary: A Postgres scrape target is crash looping {{ log_instance }}
+      description: A PostgreSQL target changed state more than 5 times in 15 minutes. It might be crashlooping.\n  {{ log_values_and_labels }}
 
   - alert: PostgresTooManyConnections
     expr: sum by (instance, job, server) (pg_stat_activity_count{instance="{{ instance_label }}"}) > min by (instance, job, server) (pg_settings_max_connections{instance="{{ instance_label }}"} * 0.8)
@@ -171,6 +198,15 @@ groups:
     annotations:
       summary: A Redis instance is down {{ log_instance }}
       description: A Redis instance is down\n  {{ log_values_and_labels }}
+
+  - alert: RedisCrashLooping
+    expr: changes(redis_up{instance="{{ instance.name }}"}[15m]) > 5
+    for: 0m
+    labels:
+      severity: critical
+    annotations:
+      summary: A Redis scrape target is crash looping {{ log_instance }}
+      description: A Redis target changed state more than 5 times in 15 minutes. It might be crashlooping.\n  {{ log_values_and_labels }}
 
   - alert: RedisConnectionsRejected
     expr: increase(redis_rejected_connections_total{instance="{{ instance.name }}"}[1m]) > 0
