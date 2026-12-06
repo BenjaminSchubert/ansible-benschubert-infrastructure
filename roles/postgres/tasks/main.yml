@@ -13,6 +13,36 @@
     internal: true
     state: quadlet
 
+##
+# Check if in need of an upgrade
+##
+- name: Get the on-disk PostgreSQL version for {{ postgres_database }}
+  ansible.builtin.slurp:
+    src: "{{ postgres_data_path }}/usr/lib/postgresql/PG_VERSION"
+  register: _pg_version_raw
+  failed_when: false # missing on first deployment
+
+- name: Resolve the current and target PostgreSQL major versions for {{ postgres_database }}
+  ansible.builtin.set_fact:
+    postgres_current_major: "{{ _pg_version_raw.content | default('') | b64decode | trim }}"
+    postgres_target_major: >-
+      {{ postgres_image | regex_findall('postgres[:/](\\d+)') | first | default('', true) }}
+
+- name: Abort on unconfirmed major upgrade
+  ansible.builtin.fail:
+    msg: >-
+      Cluster for {{ postgres_database }} is on PostgreSQL {{ postgres_current_major }},
+      but {{ postgres_image }} is {{ postgres_target_major }}.
+      To migrate, re-run with:
+      -e postgres_upgrade_confirmed=true
+  when:
+    - postgres_current_major | length > 0
+    - postgres_current_major != postgres_target_major
+    - not postgres_upgrade_confirmed | bool
+
+##
+# Setup the rest of the container
+##
 - name: Setup a PostgreSQL container for {{ postgres_database }}
   become: true
   containers.podman.podman_container:

@@ -1,0 +1,394 @@
+# =============================================================================
+# defaults/main.yml  (merge with your existing defaults)
+# =============================================================================
+
+---
+# Subdirectory of postgres_data_path holding the actual PGDATA
+# (the official image puts it in /var/lib/postgresql/data)
+postgres_pgdata_subdir: data
+
+# --- major-version migration -----------------------------------------------
+# Upgrades only ever run when explicitly confirmed, and only when
+# PG_VERSION disagrees with the major parsed out of postgres_image.
+postgres_upgrade_confirmed: false
+
+# Path of the rootful quadlet unit written for this container; the previously
+# deployed image is parsed from this file (INI format) instead of being handed
+# in manually.
+postgres_quadlet_unit_path: /etc/containers/systemd/{{ postgres_container }}.container
+
+# Optional override: normally the previous image is auto-detected from the
+# quadlet unit. Set this ONLY when the quadlet on disk no longer matches the
+# cluster (see the dedicated failure message in tasks/upgrade.yml).
+postgres_previous_image: ""
+
+# ZFS dataset backing postgres_data_path; a pre-upgrade snapshot is taken when set.
+postgres_zfs_dataset: ""
+
+# pg_upgrade --link: instant upgrades via hard links. The old cluster dir must
+# then NOT be reused directly, but ZFS rollback still works.
+postgres_upgrade_use_links: true
+
+# Delete data/old and the leftover upgrade artifacts after a successful
+# upgrade run. Leave false to keep one rollback cycle.
+postgres_upgrade_remove_old_cluster: false
+
+# Debian-layout paths inside the postgres images
+postgres_lib_subdir: usr/lib/postgresql
+
+# Only needed if the old image has a different distro base than the new one;
+# must point at the old image's library dirs (see tasks/upgrade.yml).
+# WARNING: setting this makes the new binaries also resolve old libraries -
+# set ONLY when pg_upgrade fails to start the old postmaster due to libs.
+postgres_old_ld_library_path: ""
+
+
+# =============================================================================
+# tasks/main.yml  (your existing tasks, preceded by detection + gating)
+# =============================================================================
+
+---
+# ---------------------------------------------------------------- detection
+
+- name: Read the on-disk PostgreSQL version for {{ postgres_database }}
+  ansible.builtin.slurp:
+    src: "{{ postgres_data_path }}/{{ postgres_pgdata_subdir }}/PG_VERSION"
+  register: _pg_version_raw
+  failed_when: false # missing on first deployment, or dir not yet created
+
+- name: Resolve current and target PostgreSQL major versions
+  ansible.builtin.set_fact:
+    postgres_current_major: "{{ _pg_version_raw.content | default('') | b64decode | trim }}"
+    postgres_target_major: "{{ postgres_image | regex_findall('postgres[:/](\\d+)') | first | default('', true) }}"
+
+- name: Assert the target major version is parseable
+  ansible.builtin.assert:
+    that: postgres_target_major | length > 0
+    msg: >-
+      Cannot parse a PostgreSQL major version out of '{{ postgres_image }}'.
+      Pin it explicitly, e.g. docker.io/library/postgres:19.1-trixie.
+
+- name: Abort on unconfirmed major upgrade
+  ansible.builtin.fail:
+    msg: >-
+      Cluster for {{ postgres_database }} is on PostgreSQL {{ postgres_current_major }},
+      but {{ postgres_image }} is {{ postgres_target_major }}.
+      To migrate, re-run with: -e postgres_upgrade_confirmed=true
+      (the currently deployed image is picked up from {{ postgres_quadlet_unit_path }}).
+  when:
+    - postgres_current_major | length > 0
+    - postgres_current_major != postgres_target_major
+    - not postgres_upgrade_confirmed | bool
+
+- name: Abort on downgrades
+  ansible.builtin.fail:
+    msg: >-
+      Refusing to downgrade {{ postgres_database }} from PostgreSQL
+      {{ postgres_current_major }} to {{ postgres_target_major }}.
+      pg_upgrade cannot downgrade; restore a ZFS snapshot instead.
+  when:
+    - postgres_current_major | length > 0
+    - postgres_current_major | int > postgres_target_major | int
+
+- name: Migrate the cluster with pg_upgrade
+  ansible.builtin.include_tasks: upgrade.yml
+  when:
+    - postgres_current_major | length > 0
+    - postgres_current_major != postgres_target_major
+    - postgres_upgrade_confirmed | bool
+
+# ------------------------------------------------------------- original tasks
+
+- name: Ensure the PostgreSQL database path exists for {{ postgres_database }}
+  become: true
+  ansible.builtin.file:
+    path: "{{ postgres_data_path }}"
+    state: directory
+    mode: "0o700"
+
+- name: Create the PostgreSQL network for {{ postgres_database }}
+  become: true
+  containers.podman.podman_network:
+    name: "{{ postgres_network }}"
+    internal: true
+    state: quadlet
+
+- name: Setup a PostgreSQL container for {{ postgres_database }}
+  become: true
+  containers.podman.podman_container:
+    name: "{{ postgres_container }}"
+    image: "{{ postgres_image }}"
+    command: "{{ postgres_args | default(omit) }}"
+    user: postgres
+    state: quadlet
+    volumes:
+      - "{{ postgres_data_path }}:/var/lib/postgresql/:rw,Z,idmap=uids=@0-999-1;gids=@0-999-1"
+    env:
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password
+      POSTGRES_USER: "{{ postgres_user }}"
+      POSTGRES_DB: "{{ postgres_database }}"
+      POSTGRES_INITDB_ARGS: "{{ postgres_initdb_args | default(omit) }}"
+    secrets:
+      - "{{ postgres_password_secret }},target=/run/secrets/postgres-password"
+    healthcheck: pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}
+    healthcheck_interval: 1m
+    health_startup_interval: 5s
+    health_startup_timeout: 5m
+    health_startup_cmd: pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}
+    sdnotify: healthy
+    pull: newer
+    read_only: true
+    cap_drop: [all]
+    shm_size: 256m
+    tmpfs:
+      - /run: rw
+    network:
+      - "{{ postgres_network }}.network"
+    userns: auto:size=1000
+    quadlet_filename: "{{ postgres_container }}"
+    quadlet_options:
+      - |
+        [Service]
+        TimeoutSec=5min
+  register: _container
+
+- name: Ensure the PostgreSQL container is running for {{ postgres_database }}
+  become: true
+  ansible.builtin.systemd_service:
+    name: "{{ postgres_container }}"
+    state: "{{ _container.changed | ternary('restarted', 'started') }}"
+    enabled: true
+    daemon_reload: "{{ _container.changed }}"
+
+- name: Install Postgres dashboard for {{ postgres_database }}
+  ansible.builtin.import_role:
+    name: benschubert.infrastructure.monitoring
+    tasks_from: dashboard
+  vars:
+    content: >-
+      {{
+        lookup(
+          'ansible.builtin.url',
+          'https://grafana.com/api/dashboards/455/revisions/latest/download',
+          split_lines=False,
+        )
+        | regex_replace("\${DS_PROMETHEUS}", "mimir")
+        | from_json
+        | to_json(indent=4)
+      }}
+    destination: postgres/postgres-overview.json
+
+
+# =============================================================================
+# tasks/upgrade.yml  (new file)
+# =============================================================================
+
+---
+# Runs ONLY from main.yml when PG_VERSION != target major AND the operator
+# passed -e postgres_upgrade_confirmed=true.
+#
+# The image the cluster is CURRENTLY backed by is parsed out of the deployed
+# quadlet unit (an INI file) with the ini lookup, not supplied by the
+# operator: upgrade.yml runs before main.yml regenerates the quadlet, so the
+# unit on disk still describes the last successfully applied state.
+#
+# Safety model:
+#   * pg_upgrade only READS the old cluster and WRITES the new one; it never
+#     mutates the old data. With --link, hard links are created only in the
+#     final phase, so even a failed linked run leaves the old cluster intact
+#     (deleting the new dir merely drops the links).
+#   * Everything that can leave the filesystem in a mixed state happens inside
+#     ONE block. Its rescue restores the old cluster to the canonical path so
+#     the run can simply be retried.
+#   * Every rescue step is guarded on data.staging still existing - the rescue
+#     therefore can never delete the old cluster, nor a successfully upgraded
+#     new cluster if it fires after the cutover renames.
+#
+# Leaves the service STOPPED on success; main.yml then regenerates the
+# quadlet with the new image and the trailing systemd task starts it
+# (blocking until sdnotify=healthy reports ready).
+
+# ------------------------------------------------------------ detect old image
+
+- name: Read the deployed image from the quadlet unit
+  ansible.builtin.set_fact:
+    # INI parser, not regex: finds Image= under [Container] wherever it sits.
+    # Quadlet values may legitimately be quoted, hence the strip.
+    _deployed_image: >-
+      {{
+        lookup('ansible.builtin.ini', 'Image', section='Container',
+                file=postgres_quadlet_unit_path, errors='ignore')
+        | regex_replace('^[\"\']|[\"\']$', '')
+      }}
+
+- name: Resolve the previously deployed PostgreSQL major version
+  ansible.builtin.set_fact:
+    # Docker reference syntax has no Ansible-core parser; this regex matches
+    # the pinned-tag convention asserted in main.yml.
+    _deployed_major: "{{ _deployed_image | regex_findall('postgres[:/](\\d+)') | first | default('', true) }}"
+
+- name: Sanity-check the extracted image against the cluster
+  ansible.builtin.fail:
+    msg: >-
+      The quadlet unit {{ postgres_quadlet_unit_path }} references an image
+      for PostgreSQL {{ _deployed_major }} ('{{ _deployed_image }}'), but the
+      cluster is on PostgreSQL {{ postgres_current_major }}. The unit no
+      longer matches the on-disk cluster - the quadlet was probably
+      regenerated after a failed or partial run. Re-run WITHOUT
+      postgres_upgrade_confirmed to bring the cluster and unit back in sync
+      (detection will refuse safely), or set postgres_previous_image
+      explicitly to the image version the cluster was originally created with.
+  when:
+    - not (postgres_previous_image | default('') | length > 0)
+    - _deployed_major != postgres_current_major
+
+- name: Assert a previous image is known for {{ postgres_database }}
+  ansible.builtin.assert:
+    that:
+      - _deployed_image | length > 0 or postgres_previous_image | default('') | length > 0
+    fail_msg: >-
+      Could not find an Image= key in the [Container] section of
+      {{ postgres_quadlet_unit_path }}, and postgres_previous_image was not
+      set. Cannot determine which image the cluster was created with.
+
+# ------------------------------------------------------------------- upgrade
+
+- name: Resolve the effective previous image
+  ansible.builtin.set_fact:
+    _previous_image_effective: >-
+      {{ postgres_previous_image | default('') if (postgres_previous_image | default('') | length > 0) else _deployed_image }}
+
+- name: Stop the {{ postgres_container }} service
+  become: true
+  ansible.builtin.systemd_service:
+    name: "{{ postgres_container }}"
+    state: stopped
+
+- name: Pull the target image locally
+  become: true
+  containers.podman.podman_image:
+    name: "{{ postgres_image }}"
+
+# Belt and braces: even though the rescue below restores the old cluster by
+# rename alone, a ZFS snapshot makes recovery possible even if the host dies
+# mid-upgrade. Timestamped name keeps re-runs idempotent.
+- name: Snapshot {{ postgres_zfs_dataset }} before the upgrade
+  become: true
+  ansible.builtin.command:
+    cmd: >-
+      zfs snapshot {{ postgres_zfs_dataset }}@pre-pg-upgrade-{{ postgres_current_major }}-{{ ansible_date_time.epoch }}
+  when: postgres_zfs_dataset | default('') | length > 0
+
+- name: Upgrade the PostgreSQL cluster for {{ postgres_database }}
+  block:
+
+    # data/ must not exist when pg_upgrade runs (it initdbs it itself),
+    # so the old cluster vacates the canonical path for the duration.
+    - name: Move the current cluster aside
+      become: true
+      ansible.builtin.command:
+        cmd: >-
+          mv {{ postgres_data_path }}/{{ postgres_pgdata_subdir }}
+             {{ postgres_data_path }}/{{ postgres_pgdata_subdir }}.staging
+        creates: "{{ postgres_data_path }}/{{ postgres_pgdata_subdir }}.staging"
+        removes: "{{ postgres_data_path }}/{{ postgres_pgdata_subdir }}"
+
+    - name: Run pg_upgrade inside the target image
+      become: true
+      ansible.builtin.command:
+        cmd: >-
+          podman run --rm --entrypoint ''
+          --user postgres
+          --userns auto:size=1000
+          --network none
+          -v {{ postgres_data_path }}:/upgrade:rw,Z,idmap=uids=@0-999-1;gids=@0-999-1
+          --mount type=image,source={{ _previous_image_effective }},destination=/old-root,rw=false
+          {{ postgres_image }}
+          pg_upgrade
+          -b /old-root/{{ postgres_lib_subdir }}/{{ postgres_current_major }}/bin
+          -B /{{ postgres_lib_subdir }}/{{ postgres_target_major }}/bin
+          -d /upgrade/{{ postgres_pgdata_subdir }}.staging
+          -D /upgrade/{{ postgres_pgdata_subdir }}
+          {{ '--link' if postgres_upgrade_use_links | bool else '' }}
+      # - the volume mount mirrors the quadlet's idmap/userns settings exactly,
+      #   so file ownership seen by this container matches the running service
+      # - --network none still leaves loopback for pg_upgrade's temporary
+      #   postmasters on ports 50432/50433
+      # - the image mount delivers the old MAJOR's binaries together with its
+      #   own libc/ICU/OpenSSL, so no host mounts leak into the container
+      environment: "{{ {} if not postgres_old_ld_library_path else {'LD_LIBRARY_PATH': postgres_old_ld_library_path} }}"
+      register: _pg_upgrade
+
+    - name: Show pg_upgrade output
+      ansible.builtin.debug:
+        var: _pg_upgrade.stdout_lines
+      when: _pg_upgrade is changed
+
+    # pg_upgrade leaves a delete_old_cluster.sh referencing the .staging path;
+    # it is wrong after the rename below and we manage cleanup ourselves.
+    - name: Drop the stale cleanup script from the new cluster
+      become: true
+      ansible.builtin.file:
+        path: "{{ postgres_data_path }}/{{ postgres_pgdata_subdir }}/delete_old_cluster.sh"
+        state: absent
+
+    - name: Move the old cluster under the new one
+      become: true
+      ansible.builtin.command:
+        cmd: >-
+          mv {{ postgres_data_path }}/{{ postgres_pgdata_subdir }}.staging
+             {{ postgres_data_path }}/{{ postgres_pgdata_subdir }}/old
+        creates: "{{ postgres_data_path }}/{{ postgres_pgdata_subdir }}/old"
+        removes: "{{ postgres_data_path }}/{{ postgres_pgdata_subdir }}.staging"
+
+  rescue:
+
+    # The ONLY situation in which the new data dir may be destroyed:
+    # the old cluster is still parked in .staging, i.e. fully intact.
+    - name: Discard the partially created new cluster
+      become: true
+      ansible.builtin.file:
+        path: "{{ postgres_data_path }}/{{ postgres_pgdata_subdir }}"
+        state: absent
+      when: >-
+        postgres_data_path ~ '/' ~ postgres_pgdata_subdir ~ '.staging' is exists
+
+    # Guarded on .staging existing, so this is a no-op if the failure happened
+    # after the cutover (old already under new) - in that case there is
+    # nothing sensible to roll back TO, and the fail below says so.
+    - name: Restore the old cluster to the canonical path
+      become: true
+      ansible.builtin.command:
+        cmd: >-
+          mv {{ postgres_data_path }}/{{ postgres_pgdata_subdir }}.staging
+             {{ postgres_data_path }}/{{ postgres_pgdata_subdir }}
+        creates: "{{ postgres_data_path }}/{{ postgres_pgdata_subdir }}"
+        removes: "{{ postgres_data_path }}/{{ postgres_pgdata_subdir }}.staging"
+      when: >-
+        postgres_data_path ~ '/' ~ postgres_pgdata_subdir ~ '.staging' is exists
+
+    - name: Report the failed upgrade for {{ postgres_database }}
+      ansible.builtin.fail:
+        msg: >-
+          pg_upgrade from {{ postgres_current_major }} to {{ postgres_target_major }} failed.
+          {% if postgres_data_path ~ '/' ~ postgres_pgdata_subdir ~ '.staging' is exists %}
+          The old cluster was restored to {{ postgres_data_path }}/{{ postgres_pgdata_subdir }};
+          the service is left stopped.
+          Fix the cause and re-run the playbook with the same
+          postgres_upgrade_confirmed=true flags to retry. The quadlet still
+          references the old image, so if you need the old version online
+          immediately, just deploy WITHOUT postgres_upgrade_confirmed.
+          {% else %}
+          The failure happened after the old cluster had already been moved
+          into {{ postgres_data_path }}/{{ postgres_pgdata_subdir }}/old.
+          Nothing was rolled back; inspect the state manually or roll back
+          via the pre-upgrade ZFS snapshot.
+          {% endif %}
+
+- name: Remove the old cluster
+  become: true
+  ansible.builtin.file:
+    path: "{{ postgres_data_path }}/{{ postgres_pgdata_subdir }}/old"
+    state: absent
+  when: postgres_upgrade_remove_old_cluster | bool
+# Hard links (--link) make this safe: the new cluster keeps its own references.
