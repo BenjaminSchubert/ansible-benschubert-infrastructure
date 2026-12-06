@@ -18,6 +18,10 @@ argument_specs:
         type: str
         required: false
         description: Arguments to pass to the Postgres cli
+      postgres_autoupgrade:
+        type: bool
+        default: false
+        description: Automatically perform major-version migrations of the database
       postgres_data_path:
         type: str
         required: true
@@ -46,6 +50,16 @@ argument_specs:
         description: >-
           The name to give the podman pod in which the PostgreSQL container will
           be launched
+      postgres_upgrade_remove_old_datadir:
+        type: bool
+        default: false
+        description: Remove the data after a successful major-version migration
+      postgres_upgrade_use_links:
+        type: bool
+        default: false
+        description: >-
+          Use hard links instead of copies during major-version migration.
+          Requires I(postgres_upgrade_remove_old_datadir) to be set to true
       postgres_user:
         type: str
         required: true

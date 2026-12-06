@@ -1,0 +1,47 @@
+---
+- name: Get the unit's start timestamp before the deploy
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      systemctl show "{{ postgres_container }}" -p ExecMainStartTimestamp \
+        > /tmp/pg-unit-ts-before
+  changed_when: true
+
+- name: Attempt the deploy that the role must refuse
+  block:
+    - name: Deploy the postgres role
+      ansible.builtin.import_role:
+        name: benschubert.infrastructure.postgres
+      vars:
+        postgres_image: "{{ scenario_image }}"
+        postgres_autoupgrade: "{{ scenario_autoupgrade | default(false) }}"
+        postgres_upgrade_use_links: "{{ scenario_use_links | default(false) }}"
+        postgres_upgrade_remove_old_datadir: "{{ scenario_remove_old | default(false) }}"
+
+    - name: Fail since the role did not abort
+      ansible.builtin.fail:
+        msg: >-
+          The role was expected to refuse this deployment
+          ({{ scenario_reason }}) but completed successfully.
+
+  rescue:
+    - name: Assert the refusal happened
+      ansible.builtin.debug:
+        msg: Role refused as expected ({{ scenario_reason }})
+
+- name: Assert the service was not modified
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      systemctl show "{{ postgres_container }}" -p ExecMainStartTimestamp \
+        > /tmp/pg-unit-ts-after
+      diff /tmp/pg-unit-ts-before /tmp/pg-unit-ts-after
+  changed_when: false
+
+- name: Assert the database was not modified
+  ansible.builtin.slurp:
+    src: "{{ postgres_data_path }}/{{ scenario_expected_major }}/docker/PG_VERSION"
+  register: _pg_version_refused
+  failed_when: >-
+    (_pg_version_refused.content | b64decode | trim)
+    != (scenario_expected_major | string)

@@ -1,0 +1,21 @@
+---
+- name: Upgrade to next version with links
+  ansible.builtin.import_tasks: _deploy_scenario.yml
+  vars:
+    scenario_image: "{{ postgres_image_next }}"
+    scenario_autoupgrade: true
+    scenario_use_links: true
+    scenario_remove_old: true
+    scenario_verify_canary: true
+
+- name: Assert the old cluster was removed
+  ansible.builtin.stat:
+    path: "{{ postgres_data_path }}/18/docker"
+  register: _old_database
+  failed_when: _old_database.stat.exists
+
+- name: Assert no in-progress marker remains
+  ansible.builtin.stat:
+    path: "{{ postgres_data_path }}/.pg-autoupgrade-in-progress"
+  register: _marker
+  failed_when: _marker.stat.exists

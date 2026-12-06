@@ -1,0 +1,47 @@
+---
+- name: Attempt to upgrade with a broken initdb
+  block:
+    - name: Deploy the postgres role with broken initdb
+      ansible.builtin.import_role:
+        name: benschubert.infrastructure.postgres
+      vars:
+        postgres_image: "{{ postgres_image_next }}"
+        postgres_autoupgrade: true
+        postgres_upgrade_remove_old_datadir: true
+        postgres_initdb_args: --bogus-injection-flag
+
+    - name: Abort because the upgrade did not fail
+      ansible.builtin.fail:
+        msg: >-
+          The pg_upgrade run was expected to fail (broken initdb
+          args) but the role completed successfully.
+
+  rescue:
+    - name: Confirm the upgrade failure happened
+      ansible.builtin.debug:
+        msg: pg_upgrade failed as expected
+
+- name: Assert the service was left stopped by the rescue
+  ansible.builtin.systemd_service:
+    name: "{{ postgres_container }}"
+  register: _rescued_service
+  failed_when: _rescued_service.status.ActiveState == "active"
+  changed_when: false
+
+- name: Assert the old data is untouched at its versioned path
+  ansible.builtin.slurp:
+    src: "{{ postgres_data_path }}/18/docker/PG_VERSION"
+  register: _old_cluster_version
+  failed_when: _old_cluster_version.content | b64decode | trim != "18"
+
+- name: Assert the partial new cluster was discarded
+  ansible.builtin.stat:
+    path: "{{ postgres_data_path }}/19/docker"
+  register: _partial_new
+  failed_when: _partial_new.stat.exists
+
+- name: Assert the marker was cleared by the rescue
+  ansible.builtin.stat:
+    path: "{{ postgres_data_path }}/.pg-autoupgrade-in-progress"
+  register: _marker_cleared
+  failed_when: _marker_cleared.stat.exists

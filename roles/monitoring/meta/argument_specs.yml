@@ -103,6 +103,10 @@ argument_specs:
         type: str
         required: false
         description: Arguments to pass to the Postgres cli
+      monitoring_grafana_postgres_autoupgrade:
+        type: bool
+        default: false
+        description: Automatically perform major-version migrations of the Grafana database
       monitoring_grafana_postgres_data_path:
         type: str
         required: true
@@ -122,6 +126,16 @@ argument_specs:
         required: true
         description:
           - The password used to connect to PostgreSQL database
+      monitoring_grafana_postgres_upgrade_remove_old_datadir:
+        type: bool
+        default: false
+        description: Remove the previous data after a successful major-version migration
+      monitoring_grafana_postgres_upgrade_use_links:
+        type: bool
+        default: false
+        description: >-
+          Use hard links instead of copies during major-version migration.
+          Requires I(monitoring_grafana_postgres_upgrade_remove_old_datadir) to be set to true
       monitoring_grafana_hostname:
         type: str
         required: true

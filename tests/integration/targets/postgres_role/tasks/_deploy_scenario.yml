@@ -1,0 +1,44 @@
+---
+- name: Deploy the postgres role
+  ansible.builtin.import_role:
+    name: benschubert.infrastructure.postgres
+  vars:
+    postgres_image: "{{ scenario_image }}"
+    postgres_autoupgrade: "{{ scenario_autoupgrade | default(false) }}"
+    postgres_upgrade_use_links: "{{ scenario_use_links | default(false) }}"
+    postgres_upgrade_remove_old_datadir: "{{ scenario_remove_old | default(false) }}"
+    postgres_initdb_args: "{{ scenario_initdb_args | default(omit) }}"
+
+- name: Assert the service is active
+  ansible.builtin.systemd_service:
+    name: "{{ postgres_container }}"
+  register: _service
+  failed_when: _service.status.ActiveState != "active"
+  changed_when: false
+
+- name: Assert the database is on the expected version
+  ansible.builtin.slurp:
+    # yamllint disable-line rule:line-length
+    src: "{{ postgres_data_path }}/{{ scenario_image | regex_findall('postgres:(\\d+)') | first }}/docker/PG_VERSION"
+  register: _pg_version
+  failed_when: >-
+    (_pg_version.content | b64decode | trim)
+    != (scenario_image | regex_findall('postgres:(\\d+)') | first)
+
+- name: Assert the container passes its healthcheck
+  ansible.builtin.command:
+    cmd: podman healthcheck run "{{ postgres_container }}"
+  changed_when: false
+  register: _healthcheck
+  failed_when: _healthcheck.rc != 0
+
+- name: Assert the canary row survived
+  ansible.builtin.command:
+    cmd: >-
+      podman exec "{{ postgres_container }}"
+      psql -U "{{ postgres_user }}" -d "{{ postgres_database }}"
+      -t -A -c "SELECT id FROM integration_canary;"
+  register: _canary
+  changed_when: false
+  failed_when: _canary.stdout | trim != "42"
+  when: scenario_verify_canary

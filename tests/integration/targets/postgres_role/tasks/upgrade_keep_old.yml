@@ -1,0 +1,46 @@
+---
+- name: Upgrade to next version keeping the previous data
+  ansible.builtin.import_tasks: _deploy_scenario.yml
+  vars:
+    scenario_image: "{{ postgres_image_next }}"
+    scenario_autoupgrade: true
+    scenario_remove_old: false
+    scenario_verify_canary: true
+
+- name: Assert the old data is still present
+  ansible.builtin.stat:
+    path: "{{ postgres_data_path }}/18/docker/PG_VERSION"
+  register: _old_data
+  failed_when: not _old_data.stat.exists
+
+- name: Assert the old database is still version 18
+  ansible.builtin.slurp:
+    src: "{{ postgres_data_path }}/18/docker/PG_VERSION"
+  register: _old_database_version
+  failed_when: _old_database_version.content | b64decode | trim != "18"
+
+- name: Assert the upgrade finished
+  ansible.builtin.stat:
+    path: "{{ postgres_data_path }}/.pg-autoupgrade-in-progress"
+  register: _marker
+  failed_when: _marker.stat.exists
+
+- name: Assert no stale pg_upgrade cleanup script remains
+  ansible.builtin.stat:
+    path: "{{ postgres_data_path }}/delete_old_cluster.sh"
+  register: _cleanup_script
+  failed_when: _cleanup_script.stat.exists
+
+# And now verify it can get removed on a rerun
+- name: Remove the old database on a subsequent run
+  ansible.builtin.import_tasks: _deploy_scenario.yml
+  vars:
+    scenario_image: "{{ postgres_image_next }}"
+    scenario_remove_old: true
+    scenario_verify_canary: true
+
+- name: Assert the old cluster is gone
+  ansible.builtin.stat:
+    path: "{{ postgres_data_path }}/18/docker"
+  register: _old_data
+  failed_when: _old_data.stat.exists

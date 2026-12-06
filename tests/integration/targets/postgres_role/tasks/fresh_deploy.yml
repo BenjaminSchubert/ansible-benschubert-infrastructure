@@ -1,0 +1,39 @@
+---
+- name: Deploy the postgres role for the first time
+  ansible.builtin.import_tasks: _deploy_scenario.yml
+  vars:
+    scenario_image: "{{ postgres_image_baseline }}"
+    scenario_verify_canary: false
+
+- name: Get the unit's start timestamp before the re-run
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      systemctl show "{{ postgres_container }}" -p ExecMainStartTimestamp \
+        > /tmp/pg-unit-ts-before
+  changed_when: true
+
+- name: Insert a canary row to validate state
+  ansible.builtin.command:
+    cmd: >-
+      podman exec "{{ postgres_container }}"
+      psql -U "{{ postgres_user }}" -d "{{ postgres_database }}"
+      -c "CREATE TABLE IF NOT EXISTS integration_canary (id int);
+          INSERT INTO integration_canary VALUES (42);"
+  changed_when: true
+
+- name: Re-run and expect idempotence
+  ansible.builtin.import_role:
+    name: benschubert.infrastructure.postgres
+  vars:
+    postgres_image: "{{ postgres_image_baseline }}"
+    scenario_verify_canary: true
+
+- name: Assert the service was not restarted by the re-run
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      systemctl show "{{ postgres_container }}" -p ExecMainStartTimestamp \
+        > /tmp/pg-unit-ts-after
+      diff /tmp/pg-unit-ts-before /tmp/pg-unit-ts-after
+  changed_when: false

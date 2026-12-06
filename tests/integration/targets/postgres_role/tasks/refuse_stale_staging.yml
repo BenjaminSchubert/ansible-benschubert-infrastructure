@@ -1,0 +1,24 @@
+---
+- name: Fake a killed-run marker
+  ansible.builtin.file:
+    path: "{{ postgres_data_path }}/.pg-autoupgrade-in-progress"
+    state: touch
+    mode: "0o600"
+
+- name: Refuse to run on a leftover upgrade marker
+  ansible.builtin.import_tasks: _refusal.yml
+  vars:
+    scenario_image: "{{ postgres_image_baseline }}"
+    scenario_reason: leftover upgrade marker
+    scenario_expected_major: 18
+
+- name: Assert the fake marker was left untouched
+  ansible.builtin.stat:
+    path: "{{ postgres_data_path }}/.pg-autoupgrade-in-progress"
+  register: _marker_intact
+  failed_when: not _marker_intact.stat.exists
+
+- name: Remove the fake marker
+  ansible.builtin.file:
+    path: "{{ postgres_data_path }}/.pg-autoupgrade-in-progress"
+    state: absent

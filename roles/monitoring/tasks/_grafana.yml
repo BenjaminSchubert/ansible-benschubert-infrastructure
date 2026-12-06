@@ -149,6 +149,10 @@
     postgres_user: grafana
     postgres_database: grafana
     postgres_network: monitoring-grafana-postgres
+    postgres_autoupgrade: "{{ monitoring_grafana_postgres_autoupgrade }}"
+    postgres_upgrade_remove_old_datadir: >-
+      {{ monitoring_grafana_postgres_upgrade_remove_old_datadir }}
+    postgres_upgrade_use_links: "{{ monitoring_grafana_postgres_upgrade_use_links }}"
 
 - name: Setup the Grafana container
   become: true

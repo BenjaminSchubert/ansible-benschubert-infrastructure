@@ -193,26 +193,32 @@ register_step_group(
 # Test
 ##
 @managed_step(
-    ["--group=ansible-integration"],
-    dependencies_sync=True,
     description="Integration tests for the collection modules",
+    dependencies=["--group=ansible-integration"],
+    dependencies_sync=True,
     passenv=["DBUS_SESSION_BUS_ADDRESS", "HOME", "XDG_RUNTIME_DIR"],
     requires=["build"],
 )
-def integration(step: StepRunner, user_args: list[str] | None) -> None:
-    if user_args is None:
-        user_args = ["authentik_modules"]
-
+@parametrize(
+    ("targets", "coverage"),
+    [
+        (["authentik_modules"], True),
+        (["postgres_role"], False),
+    ],
+    ids=["authentik", "postgres"],
+)
+def integration(step: StepRunner, targets: list[str], coverage: bool) -> None:
     command = [
         "ansible-test",
         "integration",
-        *user_args,
+        *targets,
         "--local",
         # Install the coverage dependency as Ansible expects and pins
         "--requirements",
         f"--python={sys.version_info.major}.{sys.version_info.minor}",
-        "--coverage",
     ]
+    if coverage:
+        command.append("--coverage")
     if step.config.colors:
         command.append("--color=yes")
 
@@ -223,11 +229,12 @@ def integration(step: StepRunner, user_args: list[str] | None) -> None:
             env={"ANSIBLE_HOME": str(step.cache_path / "ansible")},
         )
     finally:
-        step.run(
-            ["ansible-test", "coverage", "report"],
-            cwd=_get_collection_path(step),
-            env={"ANSIBLE_HOME": str(step.cache_path / "ansible")},
-        )
+        if coverage:
+            step.run(
+                ["ansible-test", "coverage", "report"],
+                cwd=_get_collection_path(step),
+                env={"ANSIBLE_HOME": str(step.cache_path / "ansible")},
+            )
 
 
 @managed_step(

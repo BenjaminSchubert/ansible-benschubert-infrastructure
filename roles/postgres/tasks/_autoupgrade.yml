@@ -1,0 +1,122 @@
+---
+- name: Refuse to keep old linked database files around for {{ postgres_database }}
+  ansible.builtin.assert:
+    that:
+      - not (postgres_upgrade_use_links | bool and not postgres_upgrade_remove_old_datadir | bool)
+    fail_msg: >-
+      postgres_upgrade_use_links=true requires
+      postgres_upgrade_remove_old_datadir=true: while the old data is
+      linked, the new data shares its inodes, so the old database must
+      never be started or modified. Either disable links or enable removal.
+
+- name: Refuse leftover target datadirs for {{ postgres_database }}
+  become: true
+  ansible.builtin.stat:
+    path: "{{ postgres_data_path }}/{{ _postgres_target_major }}/docker"
+  register: _postgres_new_datadir
+
+- name: Report leftover target datadir for {{ postgres_database }}
+  ansible.builtin.fail:
+    msg: >-
+      {{ postgres_data_path }}/{{ _postgres_target_major }}/docker already
+      exists, but the current database is at
+      {{ postgres_data_path }}/{{ _postgres_current_major }}/docker.
+      This is residue from a partially completed (or attempted) upgrade.
+  when: _postgres_new_datadir.stat.exists
+
+- name: Stop the postgres service for {{ postgres_database }}
+  become: true
+  ansible.builtin.systemd_service:
+    name: "{{ postgres_container }}"
+    state: stopped
+
+- name: Mark the upgrade as in progress for {{ postgres_database }}
+  become: true
+  ansible.builtin.file:
+    path: "{{ postgres_data_path }}/.pg-autoupgrade-in-progress"
+    state: touch
+    mode: "0o600"
+
+- name: Upgrade the PostgreSQL database for {{ postgres_database }}
+  block:
+    - name: Initialize an empty new database for {{ postgres_database }}
+      become: true
+      ansible.builtin.command:
+        cmd: >-
+          podman run
+            --rm
+            --entrypoint ''
+            --user postgres
+            --userns auto:size=1000
+            --network none
+            --cap-drop all
+            --read-only
+            --volume {{ postgres_data_path }}:/upgrade:rw,Z,idmap=uids=@0-999-1;gids=@0-999-1
+            {{ _postgres_target_image.image[0].Id }}
+            initdb
+              -D /upgrade/{{ _postgres_target_major }}/docker
+              --username='{{ postgres_user }}'
+              {{ postgres_initdb_args | default('') }}
+      changed_when: true
+
+    - name: Run pg_upgrade for {{ postgres_database }}
+      become: true
+      ansible.builtin.command:
+        cmd: >-
+          podman run
+            --rm
+            --entrypoint ''
+            --user postgres
+            --userns auto:size=1000
+            --network none
+            --cap-drop all
+            --read-only
+            --workdir /upgrade
+            --volume {{ postgres_data_path }}:/upgrade:rw,Z,idmap=uids=@0-999-1;gids=@0-999-1
+            --mount type=image,source={{ _postgres_current_digest }},destination=/old-root,rw=false
+            {{ _postgres_target_image.image[0].Id }}
+            pg_upgrade
+              --username {{ postgres_user }}
+              --old-bindir /old-root/usr/lib/postgresql/{{ _postgres_current_major }}/bin
+              --new-bindir /usr/lib/postgresql/{{ _postgres_target_major }}/bin
+              --old-datadir /upgrade/{{ _postgres_current_major }}/docker
+              --new-datadir /upgrade/{{ _postgres_target_major }}/docker
+              {{ '--link' if postgres_upgrade_use_links | bool else '' }}
+      changed_when: true
+      register: _postgres_upgrade
+
+    - name: Show pg_upgrade output for {{ postgres_database }}
+      ansible.builtin.debug:
+        var: _postgres_upgrade.stdout_lines
+
+    - name: Drop the postgres-provided cleanup script for {{ postgres_database }}
+      become: true
+      ansible.builtin.file:
+        path: "{{ postgres_data_path }}/delete_old_cluster.sh"
+        state: absent
+
+    - name: Delete the in-progress upgrade marker for {{ postgres_database }}
+      become: true
+      ansible.builtin.file:
+        path: "{{ postgres_data_path }}/.pg-autoupgrade-in-progress"
+        state: absent
+  rescue:
+    - name: Remove the partially created new database for {{ postgres_database }}
+      become: true
+      ansible.builtin.file:
+        path: "{{ postgres_data_path }}/{{ _postgres_target_major }}/docker"
+        state: absent
+
+    - name: Delete the in-progress upgrade marker for {{ postgres_database }}
+      become: true
+      ansible.builtin.file:
+        path: "{{ postgres_data_path }}/.pg-autoupgrade-in-progress"
+        state: absent
+
+    - name: Report the failed upgrade for {{ postgres_database }}
+      ansible.builtin.fail:
+        msg: >-
+          pg_upgrade from {{ _postgres_current_major }} to
+          {{ _postgres_target_major }} failed. The old database at
+          {{ postgres_data_path }}/{{ _postgres_current_major }}/docker is clean.
+          The service is stopped.

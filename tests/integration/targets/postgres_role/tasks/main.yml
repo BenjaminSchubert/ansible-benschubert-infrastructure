@@ -1,0 +1,122 @@
+---
+- name: Cleanup leftovers from aborted runs
+  containers.podman.podman_container:
+    name: "{{ postgres_integration_target }}"
+    state: absent
+    force_delete: true
+
+- name: Execute the tests
+  block:
+    - name: Setup the target container
+      containers.podman.podman_container:
+        name: "{{ postgres_integration_target }}"
+        image: "{{ postgres_integration_target_image }}"
+        command: /sbin/init
+        state: started
+        privileged: true
+        systemd: always
+        tmpfs: "{{ {(postgres_data_path | dirname): 'rw,mode=0700'} }}"
+
+    - name: Ensure the container is ready
+      ansible.builtin.command:
+        cmd: >-
+          podman exec {{ postgres_integration_target }}
+            sh -c 'systemctl is-system-running || true'
+      register: _systemd
+      # degraded is normal inside containers. Thus both running/degraded
+      until: _systemd.stdout | trim in ['running', 'degraded']
+      retries: 30
+      delay: 2
+      changed_when: false
+
+    - name: Register the test host
+      ansible.builtin.add_host:
+        name: "{{ postgres_integration_target }}"
+        ansible_connection: containers.podman.podman
+        ansible_host: "{{ postgres_integration_target }}"
+        ansible_user: root
+        ansible_python_interpreter: /usr/bin/python3
+        postgres_container: "{{ postgres_container }}"
+        postgres_data_path: "{{ postgres_data_path }}"
+        postgres_database: "{{ postgres_database }}"
+        postgres_user: "{{ postgres_user }}"
+        postgres_password_secret: "{{ postgres_password_secret }}"
+        monitoring_grafana_config_path: "{{ monitoring_grafana_config_path }}"
+
+    - name: Setup containers.conf
+      delegate_to: "{{ postgres_integration_target }}"
+      ansible.builtin.template:
+        src: containers.conf.j2
+        dest: /etc/containers/containers.conf
+        mode: "0o444"
+
+    - name: Ensure the podman password secret exists
+      delegate_to: "{{ postgres_integration_target }}"
+      containers.podman.podman_secret:
+        name: "{{ postgres_password_secret }}"
+        data: password
+        state: present
+
+    - name: "Test: fresh baseline deployment"
+      delegate_to: "{{ postgres_integration_target }}"
+      ansible.builtin.import_tasks: fresh_deploy.yml
+
+    - name: "Test: rejects an unconfirmed major upgrade"
+      delegate_to: "{{ postgres_integration_target }}"
+      ansible.builtin.import_tasks: _refusal.yml
+      vars:
+        scenario_image: "{{ postgres_image_next }}"
+        scenario_reason: unconfirmed major upgrade
+        scenario_expected_major: 18
+
+    - name: "Test: rejects a downgrade"
+      delegate_to: "{{ postgres_integration_target }}"
+      ansible.builtin.import_tasks: _refusal.yml
+      vars:
+        scenario_image: "{{ postgres_image_previous }}"
+        scenario_autoupgrade: true
+        scenario_reason: downgrade
+        scenario_expected_major: 18
+
+    - name: "Test: refuses to proceed if a migration marker is still present"
+      delegate_to: "{{ postgres_integration_target }}"
+      ansible.builtin.import_tasks: refuse_stale_staging.yml
+
+    - name: "Test: refuses to keep an old database with linked upgrade mode"
+      delegate_to: "{{ postgres_integration_target }}"
+      ansible.builtin.import_tasks: _refusal.yml
+      vars:
+        scenario_image: "{{ postgres_image_next }}"
+        scenario_autoupgrade: true
+        scenario_use_links: true
+        scenario_remove_old: false
+        scenario_reason: use_links=true with remove_old_cluster=false
+        scenario_expected_major: 18
+
+    - name: "Test: keeps old database on disk after upgrade"
+      delegate_to: "{{ postgres_integration_target }}"
+      ansible.builtin.import_tasks: upgrade_keep_old.yml
+
+    - name: Reset to a fresh 18 cluster
+      delegate_to: "{{ postgres_integration_target }}"
+      ansible.builtin.import_tasks: _reset_baseline.yml
+
+    - name: "Test: Can upgrade leveraging links"
+      delegate_to: "{{ postgres_integration_target }}"
+      ansible.builtin.import_tasks: upgrade_links.yml
+
+    - name: Reset to a fresh 18 cluster
+      delegate_to: "{{ postgres_integration_target }}"
+      ansible.builtin.import_tasks: _reset_baseline.yml
+
+    - name: Run the pg_upgrade rescue scenario
+      delegate_to: "{{ postgres_integration_target }}"
+      ansible.builtin.import_tasks: upgrade_rescue.yml
+
+  always:
+    - name: Remove the test container
+      containers.podman.podman_container:
+        name: "{{ postgres_integration_target }}"
+        state: absent
+        delete_volumes: true
+        force_delete: true
