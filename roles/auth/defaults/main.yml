@@ -13,3 +13,6 @@ auth_authentik_token: "{{ auth_authentik_superadmin_bootstrap_token }}"
 auth_monitor_agent_user_group: null
 auth_worker_additional_networks: []
 auth_session_duration: 14
+auth_postgres_autoupgrade: false
+auth_postgres_upgrade_remove_old_datadir: false
+auth_postgres_upgrade_use_links: false

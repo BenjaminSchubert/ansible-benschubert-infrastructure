@@ -132,6 +132,10 @@ argument_specs:
         type: str
         required: false
         description: Arguments to pass to the Postgres cli
+      auth_postgres_autoupgrade:
+        type: bool
+        default: false
+        description: Automatically perform major-version migrations of the Authentik database
       auth_postgres_image:
         type: str
         default: See I(postgres_image) from the Postgres role
@@ -145,6 +149,16 @@ argument_specs:
         required: true
         description:
           - The password used to connect to PostgreSQL database
+      auth_postgres_upgrade_remove_old_datadir:
+        type: bool
+        default: false
+        description: Remove the previous data after a successful major-version migration
+      auth_postgres_upgrade_use_links:
+        type: bool
+        default: false
+        description: >-
+          Use hard links instead of copies during major-version migration.
+          Requires I(auth_postgres_upgrade_remove_old_datadir) to be set to true
       auth_session_duration:
         type: int
         default: 14

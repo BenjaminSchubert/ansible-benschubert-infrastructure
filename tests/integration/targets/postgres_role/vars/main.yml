@@ -1,0 +1,15 @@
+---
+monitoring_grafana_config_path: /opt/test/grafana
+postgres_container: postgres-integration
+postgres_data_path: /opt/test/postgres
+postgres_database: integration
+postgres_network: postgres-integration-network
+postgres_password_secret: postgres-integration-password
+postgres_user: integration
+
+postgres_integration_target: postgres-integration-target
+postgres_integration_target_image: quay.io/podman/stable:v5
+
+postgres_image_previous: docker.io/library/postgres:17
+postgres_image_baseline: docker.io/library/postgres:18
+postgres_image_next: docker.io/library/postgres:19

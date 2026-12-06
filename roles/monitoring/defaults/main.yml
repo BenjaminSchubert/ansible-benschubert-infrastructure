@@ -20,3 +20,6 @@ monitoring_mimir_per_user_series_limit: 150000
 monitoring_mimir_secrets: {}
 monitoring_monitor_agent_user_group: null
 monitoring_mimir_distributor_remote_timeout: 2s
+monitoring_grafana_postgres_autoupgrade: false
+monitoring_grafana_postgres_upgrade_remove_old_datadir: false
+monitoring_grafana_postgres_upgrade_use_links: false
