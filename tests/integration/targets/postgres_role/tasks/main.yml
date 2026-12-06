@@ -1,0 +1,122 @@
+---
+- name: Remove a target container left over from a previous crashed run
+  containers.podman.podman_container:
+    name: "{{ postgres_integration_target }}"
+    state: absent
+    force_delete: true
+  delegate_to: localhost
+
+- name: Run the test lifecycle
+  block:
+    - name: Start the podman target container
+      containers.podman.podman_container:
+        name: "{{ postgres_integration_target }}"
+        image: "{{ postgres_integration_target_image }}"
+        command: /sbin/init
+        state: started
+        privileged: true
+        systemd: always
+      delegate_to: localhost
+
+    - name: Wait for systemd inside the target
+      # is-system-running exits nonzero on degraded/starting, so swallow
+      # the rc and let stdout drive the loop; exhausted retries still
+      # fail with the last output visible.
+      ansible.builtin.command:
+        cmd: >-
+          podman exec {{ postgres_integration_target }}
+          sh -c 'systemctl is-system-running || true'
+      delegate_to: localhost
+      register: _systemd
+      # degraded is normal inside containers. Thus both running/degraded
+      until: _systemd.stdout | trim in ['running', 'degraded']
+      retries: 30
+      delay: 2
+      changed_when: false
+
+    - name: Register the target as a play-local host
+      ansible.builtin.add_host:
+        name: "{{ postgres_integration_target }}"
+        ansible_connection: containers.podman.podman
+        ansible_host: "{{ postgres_integration_target }}"
+        ansible_user: root
+        ansible_python_interpreter: "{{ postgres_integration_target_python }}"
+        postgres_integration_container: "{{ postgres_integration_container }}"
+        postgres_integration_network: "{{ postgres_integration_network }}"
+        postgres_integration_secret: "{{ postgres_integration_secret }}"
+        postgres_integration_image: "{{ postgres_integration_image }}"
+        postgres_integration_data_path: "{{ postgres_integration_data_path }}"
+        postgres_integration_monitoring_config_path: "{{ postgres_integration_monitoring_config_path }}"
+        postgres_integration_database: "{{ postgres_integration_database }}"
+        postgres_integration_user: "{{ postgres_integration_user }}"
+        # Role arguments shared by every scenario deploy, passed as host
+        # vars so import_role calls in scenario files do not repeat them.
+        postgres_container: "{{ postgres_integration_container }}"
+        postgres_network: "{{ postgres_integration_network }}"
+        postgres_data_path: "{{ postgres_integration_data_path }}"
+        postgres_database: "{{ postgres_integration_database }}"
+        postgres_user: "{{ postgres_integration_user }}"
+        postgres_password_secret: "{{ postgres_integration_secret }}"
+        monitoring_grafana_config_path: "{{ postgres_integration_monitoring_config_path }}"
+
+    - name: Deploy the containers.conf override into the target
+      ansible.builtin.template:
+        src: containers.conf.j2
+        dest: /etc/containers/containers.conf
+        mode: "0o444"
+      delegate_to: "{{ postgres_integration_target }}"
+
+    - name: Ensure the podman password secret exists
+      containers.podman.podman_secret:
+        name: "{{ postgres_integration_secret }}"
+        data: "{{ postgres_integration_password }}"
+        state: present
+      delegate_to: "{{ postgres_integration_target }}"
+
+    - name: Run the baseline deployment tests
+      ansible.builtin.import_tasks: fresh_deploy.yml
+      delegate_to: "{{ postgres_integration_target }}"
+
+    # Refusal scenarios first: read-only with respect to the cluster,
+    # so a failure here cascades minimally.
+    - name: Run the unconfirmed-upgrade refusal scenario
+      ansible.builtin.import_tasks: refuse_unconfirmed.yml
+      delegate_to: "{{ postgres_integration_target }}"
+
+    - name: Run the downgrade refusal scenario
+      ansible.builtin.import_tasks: refuse_downgrade.yml
+      delegate_to: "{{ postgres_integration_target }}"
+
+    - name: Run the stale data.staging refusal scenario
+      ansible.builtin.import_tasks: refuse_stale_staging.yml
+      delegate_to: "{{ postgres_integration_target }}"
+
+    - name: Run the links-without-removal refusal scenario
+      ansible.builtin.import_tasks: refuse_links_no_remove.yml
+      delegate_to: "{{ postgres_integration_target }}"
+
+    # Upgrade scenarios: destructive, run last.
+    - name: Run the keep-old-cluster upgrade scenario
+      ansible.builtin.import_tasks: upgrade_keep_old.yml
+      delegate_to: "{{ postgres_integration_target }}"
+
+    - name: Run the deferred old-cluster removal scenario
+      ansible.builtin.import_tasks: upgrade_remove_old_later.yml
+      delegate_to: "{{ postgres_integration_target }}"
+
+    - name: Run the linked upgrade scenario
+      ansible.builtin.import_tasks: upgrade_links.yml
+      delegate_to: "{{ postgres_integration_target }}"
+
+    - name: Run the pg_upgrade rescue scenario
+      ansible.builtin.import_tasks: upgrade_rescue.yml
+      delegate_to: "{{ postgres_integration_target }}"
+
+  always:
+    - name: Remove the target container
+      containers.podman.podman_container:
+        name: "{{ postgres_integration_target }}"
+        state: absent
+        force_delete: true
+      delegate_to: localhost
+      failed_when: false

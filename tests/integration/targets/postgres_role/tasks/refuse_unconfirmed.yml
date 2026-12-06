@@ -1,0 +1,10 @@
+---
+# Scenario: bumping the image without postgres_autoupgrade must be
+# refused, leaving cluster and service untouched.
+
+- name: Refuse an unconfirmed major upgrade
+  ansible.builtin.import_tasks: _refusal.yml
+  vars:
+    scenario_image: "{{ postgres_integration_image_18 }}"
+    scenario_reason: "unconfirmed major upgrade"
+    scenario_expected_major: 17

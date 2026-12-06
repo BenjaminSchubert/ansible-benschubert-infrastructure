@@ -1,0 +1,87 @@
+---
+# Baseline: fresh deployment on an empty data path, then an idempotent
+# re-run. Verdicts use same-task failed_when or on-disk state, never
+# cross-task registers (unreachable under delegation - see main.yml).
+# Common role args come from the add_host host vars.
+
+- name: Verify the container does not exist before the first deploy
+  ansible.builtin.command:
+    cmd: podman container exists "{{ postgres_integration_container }}"
+  changed_when: false
+  register: _pre_deploy_exists
+  failed_when: _pre_deploy_exists.rc == 0
+
+- name: Deploy the postgres role for the first time
+  ansible.builtin.import_role:
+    name: benschubert.infrastructure.postgres
+  vars:
+    postgres_image: "{{ postgres_integration_image }}"
+
+- name: Verify the container exists after the first deploy
+  ansible.builtin.command:
+    cmd: podman container exists "{{ postgres_integration_container }}"
+  changed_when: false
+  register: _post_first_deploy_exists
+  failed_when: _post_first_deploy_exists.rc != 0
+
+- name: Verify the service is enabled and active
+  ansible.builtin.systemd_service:
+    name: "{{ postgres_integration_container }}"
+  register: _service
+  failed_when: _service.status.ActiveState != "active"
+  changed_when: false
+
+- name: Verify the cluster was initialized on the expected major version
+  ansible.builtin.slurp:
+    src: "{{ postgres_integration_data_path }}/data/PG_VERSION"
+  register: _pg_version
+  failed_when: >-
+    (_pg_version.content | b64decode | trim)
+    != (postgres_integration_image | regex_findall('postgres:(\d+)') | first)
+
+- name: Verify the container passes its healthcheck
+  ansible.builtin.command:
+    cmd: podman healthcheck run "{{ postgres_integration_container }}"
+  changed_when: false
+  register: _healthcheck
+  failed_when: _healthcheck.rc != 0
+
+- name: Snapshot the unit's start timestamp before the re-run
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      systemctl show "{{ postgres_integration_container }}" -p ExecMainStartTimestamp > /tmp/pg-unit-ts-before
+  changed_when: true
+
+- name: Re-run the postgres role on the steady state
+  ansible.builtin.import_role:
+    name: benschubert.infrastructure.postgres
+  vars:
+    postgres_image: "{{ postgres_integration_image }}"
+
+- name: Verify the service was not restarted by the re-run
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      systemctl show "{{ postgres_integration_container }}" -p ExecMainStartTimestamp > /tmp/pg-unit-ts-after
+      diff /tmp/pg-unit-ts-before /tmp/pg-unit-ts-after
+  changed_when: false
+
+- name: Insert a canary row to track data across upgrades
+  ansible.builtin.command:
+    cmd: >-
+      podman exec "{{ postgres_integration_container }}"
+      psql -U "{{ postgres_integration_user }}" -d "{{ postgres_integration_database }}"
+      -c "CREATE TABLE IF NOT EXISTS integration_canary (id int);
+          INSERT INTO integration_canary VALUES (42);"
+  changed_when: true
+
+- name: Verify the canary row is present
+  ansible.builtin.command:
+    cmd: >-
+      podman exec "{{ postgres_integration_container }}"
+      psql -U "{{ postgres_integration_user }}" -d "{{ postgres_integration_database }}"
+      -t -A -c "SELECT id FROM integration_canary;"
+  register: _canary
+  changed_when: false
+  failed_when: _canary.stdout | trim != "42"

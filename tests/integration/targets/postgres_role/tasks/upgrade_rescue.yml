@@ -1,0 +1,79 @@
+---
+# Scenario: a pg_upgrade failure mid-run must roll back cleanly. The
+# injection: PG_VERSION on disk is spoofed to 16 while image 18 is
+# requested with autoupgrade - the gates pass (16->18) but the
+# sha-pinned old image is really 19, so the old-bindir path does not
+# exist and pg_upgrade fails. The service is left RUNNING through the
+# spoof (quadlet removes the container on stop, which would starve the
+# sha capture - the role stops it itself after capturing the sha). The
+# rescue must restore the parked cluster to data/, leave the unit
+# stopped, and leave no staging residue; a following deploy with the
+# real image must bring the old cluster back online with the canary
+# intact.
+
+- name: Refuse to run on a stale data.staging first
+  # Sanity: the injection must start from a clean state.
+  ansible.builtin.stat:
+    path: "{{ postgres_integration_data_path }}/data.staging"
+  register: _pre_clean
+  failed_when: _pre_clean.stat.exists
+
+- name: Spoof the on-disk cluster version to 16
+  # Safe while running: postgres reads PG_VERSION only at startup, and
+  # the role's upgrade path stops the service itself.
+  ansible.builtin.lineinfile:
+    path: "{{ postgres_integration_data_path }}/data/PG_VERSION"
+    line: "16"
+    regexp: ".*"
+
+- name: Request the failing upgrade (16 -> 18 with a version-19 old image)
+  block:
+    - name: Deploy the postgres role for a refused scenario
+      ansible.builtin.import_role:
+        name: benschubert.infrastructure.postgres
+      # Common role args come from the add_host host vars.
+      vars:
+        postgres_image: "{{ postgres_integration_image_18 }}"
+        postgres_autoupgrade: true
+        postgres_upgrade_remove_old_cluster: true
+
+    - name: Fail because the upgrade did not fail
+      ansible.builtin.fail:
+        msg: >-
+          The pg_upgrade run was expected to fail (spoofed 16 with a
+          19-pinned old image) but the role completed successfully.
+
+  rescue:
+    - name: Verify the upgrade failure happened
+      ansible.builtin.debug:
+        msg: "pg_upgrade failed as expected"
+
+- name: Verify the service was left stopped by the rescue
+  ansible.builtin.systemd_service:
+    name: "{{ postgres_integration_container }}"
+  register: _rescued_service
+  failed_when: _rescued_service.status.ActiveState == "active"
+  changed_when: false
+
+- name: Verify the cluster was restored to the canonical path
+  ansible.builtin.slurp:
+    src: "{{ postgres_integration_data_path }}/data/PG_VERSION"
+  register: _restored_version
+  failed_when: _restored_version.content | b64decode | trim != "16"
+
+- name: Verify no staging residue remains
+  ansible.builtin.stat:
+    path: "{{ postgres_integration_data_path }}/data.staging"
+  register: _staging
+  failed_when: _staging.stat.exists
+
+- name: Unspoil the on-disk cluster version
+  ansible.builtin.lineinfile:
+    path: "{{ postgres_integration_data_path }}/data/PG_VERSION"
+    line: "19"
+    regexp: ".*"
+
+- name: Redeploy with the real image to bring the old cluster back
+  ansible.builtin.import_tasks: _shared.yml
+  vars:
+    scenario_image: "{{ postgres_integration_image_19 }}"

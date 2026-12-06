@@ -1,0 +1,19 @@
+---
+postgres_integration_container: postgres-integration
+postgres_integration_network: postgres-integration-network
+postgres_integration_secret: postgres-integration-password
+
+postgres_integration_target: postgres-integration-target
+postgres_integration_target_image: quay.io/podman/stable:v5
+postgres_integration_target_python: /usr/bin/python3
+
+postgres_integration_image: docker.io/library/postgres:17
+postgres_integration_image_16: docker.io/library/postgres:16
+postgres_integration_image_18: docker.io/library/postgres:18
+postgres_integration_image_19: docker.io/library/postgres:19
+postgres_integration_data_path: /opt/postgres-integration
+postgres_integration_monitoring_config_path: /opt/monitoring/grafana
+
+postgres_integration_database: integration
+postgres_integration_user: integration
+postgres_integration_password: integration-test-password

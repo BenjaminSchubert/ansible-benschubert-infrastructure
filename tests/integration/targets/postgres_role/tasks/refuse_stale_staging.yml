@@ -1,0 +1,61 @@
+---
+# Scenario: a leftover data.staging from an interrupted previous run
+# must abort the run entirely, before the service is stopped - whether
+# or not an upgrade is in flight. Simulates an interrupted upgrade by
+# parking the cluster in data.staging with an empty data dir next to it
+# (the state a killed run leaves behind mid-pg_upgrade).
+
+- name: Stage the interrupted-run state
+  # Pause the service so the datadir is quiet while we fabricate state.
+  ansible.builtin.systemd_service:
+    name: "{{ postgres_integration_container }}"
+    state: stopped
+
+- name: Park the cluster in data.staging with an empty data dir
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      mv "{{ postgres_integration_data_path }}/data" "{{ postgres_integration_data_path }}/data.staging"
+      mkdir "{{ postgres_integration_data_path }}/data"
+  changed_when: true
+
+- name: Rerun the role against the interrupted state
+  block:
+    - name: Deploy the postgres role for a refused scenario
+      ansible.builtin.import_role:
+        name: benschubert.infrastructure.postgres
+      # Common role args come from the add_host host vars.
+      vars:
+        postgres_image: "{{ postgres_integration_image }}"
+
+    - name: Fail because the role did not refuse
+      ansible.builtin.fail:
+        msg: >-
+          The role was expected to refuse this deploy (stale
+          data.staging) but completed successfully.
+
+  rescue:
+    - name: Verify the refusal happened
+      ansible.builtin.debug:
+        msg: "Role refused as expected (stale data.staging)"
+
+- name: Verify the fabricated state was left untouched
+  ansible.builtin.stat:
+    path: "{{ postgres_integration_data_path }}/data.staging/PG_VERSION"
+  register: _staging_intact
+  failed_when: not _staging_intact.stat.exists
+
+- name: Undo the simulated interruption
+  # rm -rf, not rmdir: a pre-fix role run may have initdb'd a fresh
+  # cluster into the fabricated empty data dir.
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      rm -rf "{{ postgres_integration_data_path }}/data"
+      mv "{{ postgres_integration_data_path }}/data.staging" "{{ postgres_integration_data_path }}/data"
+  changed_when: true
+
+- name: Restart the postgres service
+  ansible.builtin.systemd_service:
+    name: "{{ postgres_integration_container }}"
+    state: started

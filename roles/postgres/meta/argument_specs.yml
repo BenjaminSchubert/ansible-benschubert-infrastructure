@@ -5,7 +5,9 @@ argument_specs:
       Configure a PostgreSQL instance using podman
     description:
       - Configure PostgreSQL instance in a podman container
-      - Requires a container with PostgreSQL 18+
+      - Requires a Debian-based postgres container image
+      - Clusters running an older major can be migrated in-place with
+        postgres_autoupgrade=true via pg_upgrade
     options:
       monitoring_grafana_config_path:
         type: str
@@ -18,6 +20,10 @@ argument_specs:
         type: str
         required: false
         description: Arguments to pass to the Postgres cli
+      postgres_autoupgrade:
+        type: bool
+        default: false
+        description: Automatically perform major-version migrations of the database
       postgres_data_path:
         type: str
         required: true
@@ -46,6 +52,16 @@ argument_specs:
         description: >-
           The name to give the podman pod in which the PostgreSQL container will
           be launched
+      postgres_upgrade_remove_old_cluster:
+        type: bool
+        default: false
+        description: Remove the previous cluster after a successful major-version migration
+      postgres_upgrade_use_links:
+        type: bool
+        default: false
+        description: >-
+          Use hard links instead of copies during major-version migration.
+          Requires postgres_upgrade_remove_old_cluster to be set to true
       postgres_user:
         type: str
         required: true

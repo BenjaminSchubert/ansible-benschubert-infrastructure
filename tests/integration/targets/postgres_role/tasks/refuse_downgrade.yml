@@ -1,0 +1,12 @@
+---
+# Scenario: a target major lower than the current one must be refused
+# even with postgres_autoupgrade=true (the flag unlocks upgrades, not
+# downgrades).
+
+- name: Refuse a downgrade
+  ansible.builtin.import_tasks: _refusal.yml
+  vars:
+    scenario_image: "{{ postgres_integration_image_16 }}"
+    scenario_autoupgrade: true
+    scenario_reason: "downgrade"
+    scenario_expected_major: 17

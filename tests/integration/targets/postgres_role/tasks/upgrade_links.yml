@@ -1,0 +1,24 @@
+---
+# Scenario: a second full upgrade 18 -> 19 with links enabled and the
+# old cluster removed in the same run (the allowed link pair). Verifies
+# the linked flow end to end and the linked cleanup.
+
+- name: Upgrade 18 to 19 with links
+  ansible.builtin.import_tasks: _shared.yml
+  vars:
+    scenario_image: "{{ postgres_integration_image_19 }}"
+    scenario_autoupgrade: true
+    scenario_use_links: true
+    scenario_remove_old: true
+
+- name: Verify the old cluster was removed
+  ansible.builtin.stat:
+    path: "{{ postgres_integration_data_path }}/data/old"
+  register: _old_cluster_gone
+  failed_when: _old_cluster_gone.stat.exists
+
+- name: Verify no staging residue remains
+  ansible.builtin.stat:
+    path: "{{ postgres_integration_data_path }}/data.staging"
+  register: _staging
+  failed_when: _staging.stat.exists

@@ -1,4 +1,93 @@
 ---
+##
+# Check if in need of an upgrade
+##
+- name: Check for an interrupted upgrade for {{ postgres_database }}
+  become: true
+  ansible.builtin.stat:
+    path: "{{ postgres_data_path }}/data.staging"
+  register: _staging_leftover
+
+- name: Refuse to continue if previous upgrade was interrupted for {{ postgres_database }}
+  ansible.builtin.assert:
+    that: not _staging_leftover.stat.exists
+    fail_msg: >-
+      {{ postgres_data_path }}/data.staging exists: a previous upgrade run
+      was interrupted. Inspect it before proceeding: if {{ postgres_data_path }}/data
+      holds a usable new cluster, remove data.staging manually (never start or
+      modify it if links were used); otherwise move it back to
+      {{ postgres_data_path }}/data and delete the partial data dir.
+
+- name: Resolve the current PostgreSQL major version for {{ postgres_database }}
+  ansible.builtin.set_fact:
+    _postgres_current_major: "{{ _pg_version_raw.content | default('') | b64decode | trim }}"
+
+- name: Get the current PostgreSQL version for {{ postgres_database }}
+  become: true
+  ansible.builtin.slurp:
+    src: "{{ postgres_data_path }}/data/PG_VERSION"
+  register: _pg_version_raw
+  failed_when: false  # missing on first deployment
+
+- name: Ensure the target Postgres container is present on disk for {{ postgres_database }}
+  become: true
+  containers.podman.podman_image:
+    name: "{{ postgres_image }}"
+  register: _pg_target_image
+  when: _postgres_current_major | length > 0
+
+- name: Read the target PostgreSQL version from the target image for {{ postgres_database }}
+  become: true
+  ansible.builtin.command:
+    cmd: >-
+      podman run --rm --entrypoint '' --network none {{ _pg_target_image.images[0].Id }} postgres -V
+  changed_when: false
+  register: _pg_target_version
+  when: _postgres_current_major | length > 0
+
+- name: Resolve the target PostgreSQL major version for {{ postgres_database }}
+  ansible.builtin.set_fact:
+    _postgres_target_major: >-
+      {{ _pg_target_version.stdout | regex_findall('\\d+') | first | default('', true) }}
+  when: _postgres_current_major | length > 0
+
+- name: Fail if the target PostgreSQL version cannot be determined for {{ postgres_database }}
+  ansible.builtin.fail:
+    msg: Could not determine the PostgreSQL version of {{ postgres_image }}
+  when:
+    - _postgres_current_major | length > 0
+    - _postgres_target_major | default('') | length == 0
+
+- name: Prevent unconfirmed major upgrade for {{ postgres_database }}
+  ansible.builtin.fail:
+    msg: >-
+      Cluster for {{ postgres_database }} is on PostgreSQL {{ _postgres_current_major }},
+      but {{ postgres_image }} is {{ _postgres_target_major }}.
+      To migrate, re-run with postgres_autoupgrade=true
+  when:
+    - _postgres_current_major | length > 0
+    - _postgres_current_major != _postgres_target_major
+    - not postgres_autoupgrade | bool
+
+- name: Prevent downgrades for {{ postgres_database }}
+  ansible.builtin.fail:
+    msg: >-
+      Refusing to downgrade {{ postgres_database }} from PostgreSQL
+      {{ _postgres_current_major }} to {{ _postgres_target_major }}.
+  when:
+    - _postgres_current_major | length > 0
+    - _postgres_current_major | int > _postgres_target_major | int
+
+- name: Migrate Postgresql to the next major version for {{ postgres_database }}
+  ansible.builtin.include_tasks: _autoupgrade.yml
+  when:
+    - _postgres_current_major | length > 0
+    - _postgres_current_major != _postgres_target_major
+    - postgres_autoupgrade | bool
+
+##
+# The normal setup
+##
 - name: Ensure the PostgreSQL database path exists for {{ postgres_database }}
   become: true
   ansible.builtin.file:
@@ -24,6 +113,12 @@
     volumes:
       - "{{ postgres_data_path }}:/var/lib/postgresql/:rw,Z,idmap=uids=@0-999-1;gids=@0-999-1"
     env:
+      # Pin PGDATA: the official postgres:18+ images changed the default
+      # to a versioned subdirectory (/var/lib/postgresql/<major>/docker),
+      # which would silently break this role's upgrade choreography, that
+      # operates on {{ postgres_data_path }}/data (data.staging, data/old,
+      # pg_upgrade datadirs).
+      PGDATA: /var/lib/postgresql/data
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password
       POSTGRES_USER: "{{ postgres_user }}"
       POSTGRES_DB: "{{ postgres_database }}"
@@ -40,6 +135,11 @@
     read_only: true
     cap_drop: [all]
     shm_size: 256m
+    # The images declare VOLUME at /var/lib/postgresql[/data]; ignoring
+    # the declaration keeps all writes on the explicit bind above, so
+    # PG_VERSION always lands at {{ postgres_data_path }}/data where
+    # the upgrade choreography reads it.
+    image_volume: ignore
     tmpfs:
       /run: rw
     network:
@@ -59,6 +159,13 @@
     state: "{{ _container.changed | ternary('restarted', 'started') }}"
     enabled: true
     daemon_reload: "{{ _container.changed }}"
+
+- name: Remove the old cluster for {{ postgres_database }}
+  become: true
+  ansible.builtin.file:
+    path: "{{ postgres_data_path }}/data/old"
+    state: absent
+  when: postgres_upgrade_remove_old_cluster | bool
 
 - name: Install Postgres dashboard for {{ postgres_database }}
   ansible.builtin.import_role:

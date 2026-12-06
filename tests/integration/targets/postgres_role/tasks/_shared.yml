@@ -1,0 +1,48 @@
+---
+# Shared pieces for upgrade scenarios: a role deployment with the given
+# image/flags, service/version/health verification, and the canary.
+# Verdicts use same-task failed_when or on-disk state, never
+# cross-task registers (unreachable under delegation - see main.yml).
+
+- name: Deploy the postgres role for a scenario
+  ansible.builtin.import_role:
+    name: benschubert.infrastructure.postgres
+  # Common role args come from the add_host host vars; only the
+  # scenario-specific image and flags are passed here.
+  vars:
+    postgres_image: "{{ scenario_image }}"
+    postgres_autoupgrade: "{{ scenario_autoupgrade | default(false) }}"
+    postgres_upgrade_use_links: "{{ scenario_use_links | default(false) }}"
+    postgres_upgrade_remove_old_cluster: "{{ scenario_remove_old | default(false) }}"
+
+- name: Verify the service is active
+  ansible.builtin.systemd_service:
+    name: "{{ postgres_integration_container }}"
+  register: _service
+  failed_when: _service.status.ActiveState != "active"
+  changed_when: false
+
+- name: Verify the cluster is on the expected major version
+  ansible.builtin.slurp:
+    src: "{{ postgres_integration_data_path }}/data/PG_VERSION"
+  register: _pg_version
+  failed_when: >-
+    (_pg_version.content | b64decode | trim)
+    != (scenario_image | regex_findall('postgres:(\d+)') | first)
+
+- name: Verify the container passes its healthcheck
+  ansible.builtin.command:
+    cmd: podman healthcheck run "{{ postgres_integration_container }}"
+  changed_when: false
+  register: _healthcheck
+  failed_when: _healthcheck.rc != 0
+
+- name: Verify the canary row survived
+  ansible.builtin.command:
+    cmd: >-
+      podman exec "{{ postgres_integration_container }}"
+      psql -U "{{ postgres_integration_user }}" -d "{{ postgres_integration_database }}"
+      -t -A -c "SELECT id FROM integration_canary;"
+  register: _canary
+  changed_when: false
+  failed_when: _canary.stdout | trim != "42"

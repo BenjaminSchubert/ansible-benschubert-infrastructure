@@ -1,0 +1,16 @@
+---
+# Scenario: use_links=true + remove_old_cluster=false must abort. The
+# guard lives in the upgrade path, so a real upgrade (17->18) must be
+# in flight for it to fire - and it must fire before the service is
+# stopped or anything is moved. After the refusal the cluster must
+# still be on 17.
+
+- name: Refuse to keep a linked old cluster
+  ansible.builtin.import_tasks: _refusal.yml
+  vars:
+    scenario_image: "{{ postgres_integration_image_18 }}"
+    scenario_autoupgrade: true
+    scenario_use_links: true
+    scenario_remove_old: false
+    scenario_reason: "use_links=true with remove_old_cluster=false"
+    scenario_expected_major: 17

@@ -133,7 +133,7 @@ jobs:
   # Tests
   ###
   integration:
-    name: integration
+    name: integration (${{ matrix.target }})
     env:
       PY_COLORS: 1
       ANSIBLE_FORCE_COLOR: 1
@@ -143,6 +143,14 @@ jobs:
     # https://github.com/actions/runner-images/issues/15182
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: authentik_modules
+            coverage: --coverage
+          - target: postgres_role
+            coverage: --no-coverage
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -161,10 +169,10 @@ jobs:
       - name: Run the integration tests
         working-directory: ansible_collections/benschubert/infrastructure
         run: >-
-          ${{ github.workspace }}/.venv/bin/ansible-test integration authentik_modules
-          --local --requirements --python=${{ env.PYTHON }} --coverage --color=yes
+          ${{ github.workspace }}/.venv/bin/ansible-test integration ${{ matrix.target }}
+          --local --requirements --python=${{ env.PYTHON }} ${{ matrix.coverage }} --color=yes
       - name: Print the coverage report
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.coverage == '--coverage' }}
         working-directory: ansible_collections/benschubert/infrastructure
         run: ${{ github.workspace }}/.venv/bin/ansible-test coverage report --color=yes
 

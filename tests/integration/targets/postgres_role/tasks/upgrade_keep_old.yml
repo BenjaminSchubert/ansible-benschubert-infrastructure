@@ -1,0 +1,36 @@
+---
+# Scenario: a full confirmed upgrade 17 -> 18 without links and with
+# the old cluster kept (remove_old_cluster=false). Verifies pg_upgrade
+# data survival, the new layout (old parked under data/old), and that
+# no staging residue remains.
+
+- name: Upgrade 17 to 18 keeping the old cluster
+  ansible.builtin.import_tasks: _shared.yml
+  vars:
+    scenario_image: "{{ postgres_integration_image_18 }}"
+    scenario_autoupgrade: true
+    scenario_remove_old: false
+
+- name: Verify the old cluster was parked under the new one
+  ansible.builtin.stat:
+    path: "{{ postgres_integration_data_path }}/data/old/PG_VERSION"
+  register: _old_cluster
+  failed_when: not _old_cluster.stat.exists
+
+- name: Verify the parked old cluster is still version 17
+  ansible.builtin.slurp:
+    src: "{{ postgres_integration_data_path }}/data/old/PG_VERSION"
+  register: _old_cluster_version
+  failed_when: _old_cluster_version.content | b64decode | trim != "17"
+
+- name: Verify no staging residue remains
+  ansible.builtin.stat:
+    path: "{{ postgres_integration_data_path }}/data.staging"
+  register: _staging
+  failed_when: _staging.stat.exists
+
+- name: Verify no stale pg_upgrade cleanup script remains
+  ansible.builtin.stat:
+    path: "{{ postgres_integration_data_path }}/data/delete_old_cluster.sh"
+  register: _cleanup_script
+  failed_when: _cleanup_script.stat.exists

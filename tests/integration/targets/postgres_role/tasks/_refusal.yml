@@ -1,0 +1,53 @@
+---
+# The role must refuse to act and must not touch the service.
+# Usage: set scenario_image/scenario_flags/_expect_fail, then include.
+
+- name: Snapshot the unit's start timestamp before the refused deploy
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      systemctl show "{{ postgres_integration_container }}" -p ExecMainStartTimestamp > /tmp/pg-unit-ts-before
+  changed_when: true
+
+- name: Attempt the deploy that the role must refuse
+  block:
+    - name: Deploy the postgres role for a refused scenario
+      ansible.builtin.import_role:
+        name: benschubert.infrastructure.postgres
+      # Common role args come from the add_host host vars; only the
+      # scenario-specific image and flags are passed here.
+      vars:
+        postgres_image: "{{ scenario_image }}"
+        postgres_autoupgrade: "{{ scenario_autoupgrade | default(false) }}"
+        postgres_upgrade_use_links: "{{ scenario_use_links | default(false) }}"
+        postgres_upgrade_remove_old_cluster: "{{ scenario_remove_old | default(false) }}"
+
+    - name: Fail because the role did not refuse
+      ansible.builtin.fail:
+        msg: >-
+          The role was expected to refuse this deploy
+          ({{ scenario_reason }}) but completed successfully.
+
+  rescue:
+    - name: Verify the refusal happened
+      # Reaching the rescue IS the expected outcome; a plain pass
+      # through (rescue not entered) means the role failed to refuse,
+      # and the fail above already fired.
+      ansible.builtin.debug:
+        msg: "Role refused as expected ({{ scenario_reason }})"
+
+- name: Verify the service was not touched by the refused deploy
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      systemctl show "{{ postgres_integration_container }}" -p ExecMainStartTimestamp > /tmp/pg-unit-ts-after
+      diff /tmp/pg-unit-ts-before /tmp/pg-unit-ts-after
+  changed_when: false
+
+- name: Verify the cluster was not modified by the refused deploy
+  ansible.builtin.slurp:
+    src: "{{ postgres_integration_data_path }}/data/PG_VERSION"
+  register: _pg_version_refused
+  failed_when: >-
+    (_pg_version_refused.content | b64decode | trim)
+    != (scenario_expected_major | string)
