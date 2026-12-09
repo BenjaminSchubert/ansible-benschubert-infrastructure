@@ -10,45 +10,37 @@ description:
   - See https://docs.goauthentik.io/docs/applications
 
 options:
-  application:
+  group:
     description:
-      - The configuration for the specified application
-    type: dict
+      - The group in which to add the application on the Authentik UI
+    type: str
+  meta_description:
+    description:
+      - The description of the application
+    type: str
+  meta_icon:
+    description:
+      - The url to the icon to display for this application
+    type: str
+  name:
+    description:
+      - The name of the application
+    type: str
+  open_in_new_tab:
+    description:
+      - Whether the application should be opened in a new tab in the main
+        application list
+    type: bool
+    default: false
+  provider:
+    description:
+      - The id of the provider assigned to the application
+    type: int
+  slug:
+    description:
+      - The slug used as a unique id for the application
+    type: str
     required: true
-    suboptions:
-      group:
-        description:
-          - The group in which to add the application on the Authentik UI
-        type: str
-      meta_description:
-        description:
-          - The description of the application
-        type: str
-      meta_icon:
-        description:
-          - The url to the icon to display for this application
-        type: str
-      name:
-        description:
-          - The name of the application
-        type: str
-        required: true
-      open_in_new_tab:
-        description:
-          - Whether the application should be opened in a new tab in the main
-            application list
-        type: bool
-        default: false
-      provider:
-        description:
-          - The id of the provider assigned to the application
-        type: int
-        required: true
-      slug:
-        description:
-          - The slug used as a unique id for the application
-        type: str
-        required: true
 
 extends_documentation_fragment:
   - benschubert.infrastructure.authentik
@@ -63,10 +55,16 @@ EXAMPLES = """
   benschubert.infrastructure.authentik_application:
     authentik_token: <my-secret-token>
     authentik_url: https://authentik.test/
-    application:
-      name: Traefik's dashboard
-      slug: traefik-dashboard
-      provider: 1
+    name: Traefik's dashboard
+    slug: traefik-dashboard
+    provider: 1
+
+- name: Delete the application for Traefik's dashboard
+  benschubert.infrastructure.authentik_application:
+    authentik_token: <my-secret-token>
+    authentik_url: https://authentik.test/
+    state: absent
+    slug: traefik-dashboard
 """
 
 RETURN = """
@@ -92,29 +90,25 @@ from ansible.module_utils.basic import AnsibleModule
 
 from ..module_utils.authentik import execute, get_base_arguments  # noqa: TID252
 
+RESOURCE_OPTIONS = {
+    "name": {"type": "str"},
+    "slug": {"type": "str", "required": True},
+    "provider": {"type": "int"},
+    "group": {"type": "str"},
+    "meta_description": {"type": "str"},
+    "meta_icon": {"type": "str"},
+    "open_in_new_tab": {"type": "bool", "default": False},
+}
+
 
 def main() -> NoReturn:
-    argument_spec = get_base_arguments()
-    argument_spec["application"] = {
-        "type": "dict",
-        "required": True,
-        "options": {
-            "name": {"type": "str", "required": True},
-            "slug": {"type": "str", "required": True},
-            "provider": {"type": "int", "required": True},
-            "group": {"type": "str"},
-            "meta_description": {"type": "str"},
-            "meta_icon": {"type": "str"},
-            "open_in_new_tab": {"type": "bool", "default": False},
-        },
-    }
-
     module = AnsibleModule(
-        argument_spec=argument_spec,
+        argument_spec=get_base_arguments() | RESOURCE_OPTIONS,
+        required_if=[["state", "present", ["name", "provider"]]],
         supports_check_mode=True,
     )
 
-    application = module.params["application"]
+    application = {key: module.params[key] for key in RESOURCE_OPTIONS}
 
     execute(
         module,

@@ -115,12 +115,11 @@
         authentik_url: https://{{ auth_authentik_hostname }}:{{ ingress_https_port }}
         ca_path: "{{ ingress_custom_ca_cert | default(omit) }}"
         validate_certs: "{{ ingress_validate_certs }}"
-        token:
-          identifier: molecule-test
-          intent: app_password
-          user: "{{ user.data.pk }}"
-          description: A token to allow Akadmin to access services via APIs
-          expiring: false
+        identifier: molecule-test
+        intent: app_password
+        user: "{{ user.data.pk }}"
+        description: A token to allow Akadmin to access services via APIs
+        expiring: false
 
     - name: Create a non-privileged user
       benschubert.infrastructure.authentik_user:
@@ -128,10 +127,9 @@
         authentik_url: https://{{ auth_authentik_hostname }}:{{ ingress_https_port }}
         ca_path: "{{ ingress_custom_ca_cert | default(omit) }}"
         validate_certs: "{{ ingress_validate_certs }}"
-        user:
-          name: molecule-unprivileged-test-user
-          username: molecule-unprivileged-test-user
-          type: internal
+        name: molecule-unprivileged-test-user
+        username: molecule-unprivileged-test-user
+        type: internal
       register: _molecule_unprivileged_user
 
     - name: Create a token to access Authentik as molecule-unprivileged-test-user
@@ -140,12 +138,11 @@
         authentik_url: https://{{ auth_authentik_hostname }}:{{ ingress_https_port }}
         ca_path: "{{ ingress_custom_ca_cert | default(omit) }}"
         validate_certs: "{{ ingress_validate_certs }}"
-        token:
-          identifier: molecule-unprivileged-test-user-password
-          intent: api
-          user: "{{ _molecule_unprivileged_user.data.pk }}"
-          description: A token to allow the unprivileged user to talk to Authentik
-          expiring: false
+        identifier: molecule-unprivileged-test-user-password
+        intent: api
+        user: "{{ _molecule_unprivileged_user.data.pk }}"
+        description: A token to allow the unprivileged user to talk to Authentik
+        expiring: false
 
     ##
     # Example on how to connect a node-exporter to mimir deployed this way
@@ -192,11 +189,10 @@
             authentik_url: https://{{ auth_authentik_hostname }}:{{ ingress_https_port }}
             ca_path: "{{ ingress_custom_ca_cert | default(omit) }}"
             validate_certs: "{{ ingress_validate_certs }}"
-            user:
-              name: host-metrics
-              username: host-metrics
-              path: service-accounts
-              type: service_account
+            name: host-metrics
+            username: host-metrics
+            path: service-accounts
+            type: service_account
           register: _service_account
 
         - name: Add the service account to the requested group
@@ -208,8 +204,7 @@
                 authentik_url: https://{{ auth_authentik_hostname }}:{{ ingress_https_port }}
                 ca_path: "{{ ingress_custom_ca_cert | default(omit) }}"
                 validate_certs: "{{ ingress_validate_certs }}"
-                group:
-                  name: "{{ default_monitor_agent_user_group }}"
+                name: "{{ default_monitor_agent_user_group }}"
               register: _service_account_group
 
             - name: Add the service account to the group
@@ -227,12 +222,11 @@
             authentik_url: https://{{ auth_authentik_hostname }}:{{ ingress_https_port }}
             ca_path: "{{ ingress_custom_ca_cert | default(omit) }}"
             validate_certs: "{{ ingress_validate_certs }}"
-            token:
-              identifier: host-metrics-agent-auth-token
-              intent: app_password
-              user: "{{ _service_account.data.pk }}"
-              description: Token to authenticate the agent against mimir
-              expiring: false
+            identifier: host-metrics-agent-auth-token
+            intent: app_password
+            user: "{{ _service_account.data.pk }}"
+            description: Token to authenticate the agent against mimir
+            expiring: false
 
         - name: Retrieve the generated token
           benschubert.infrastructure.authentik_token_value:

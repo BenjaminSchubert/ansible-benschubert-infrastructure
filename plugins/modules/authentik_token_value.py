@@ -60,7 +60,7 @@ def main() -> NoReturn:
     authentik = Authentik(module, "/api/v3/core/tokens/")
     result = authentik.request(f"{module.params['token']}/view_key/")
     if result is None:
-        module.fail_json("Requested token does not exist")
+        module.fail_json(msg="Requested token does not exist")
     module.exit_json(changed=False, key=result["key"])
 
 

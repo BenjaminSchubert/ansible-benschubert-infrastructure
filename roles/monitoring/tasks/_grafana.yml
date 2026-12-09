@@ -112,8 +112,7 @@
     authentik_url: https://{{ auth_authentik_hostname }}:{{ ingress_https_port }}
     ca_path: "{{ ingress_custom_ca_cert | default(omit) }}"
     validate_certs: "{{ ingress_validate_certs }}"
-    group:
-      name: "{{ monitoring_grafana_admin_group_name }}"
+    name: "{{ monitoring_grafana_admin_group_name }}"
 
 - name: Create the required secrets
   become: true
