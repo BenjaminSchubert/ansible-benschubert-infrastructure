@@ -12,28 +12,15 @@ description:
     benschubert.infrastructure.authentik_outpost_providers
 
 options:
-  outpost:
+  name:
     description:
-      - The configuration for the specified outpost
-    type: dict
+      - The name of the outpost to configure
+    type: str
     required: true
-    suboptions:
-      name:
-        description:
-          - The name of the outpost to configure
-        type: str
-        required: true
-      config:
-        description:
-          - The configuration for the outpost
-        type: dict
-        required: true
-        suboptions:
-          authentik_host:
-            description:
-              - The public URL at which the authentik service is available
-            type: str
-            required: true
+  config:
+    description:
+      - The configuration for the outpost
+    type: dict
 
 extends_documentation_fragment:
   - benschubert.infrastructure.authentik
@@ -48,10 +35,16 @@ EXAMPLES = """
   benschubert.infrastructure.authentik_outpost:
     authentik_token: <my-secret-token>
     authentik_url: https://authentik.test/
-    outpost:
-      name: authentik Embedded Outpost
-      config:
-        authentik_host: https://authentik.test/
+    name: authentik Embedded Outpost
+    config:
+      authentik_host: https://authentik.test/
+
+- name: Delete the builtin's embedded outpost
+  benschubert.infrastructure.authentik_outpost:
+    authentik_token: <my-secret-token>
+    authentik_url: https://authentik.test/
+    state: absent
+    name: authentik Embedded Outpost
 """
 
 RETURN = """
@@ -76,30 +69,20 @@ from ansible.module_utils.basic import AnsibleModule
 
 from ..module_utils.authentik import execute, get_base_arguments  # noqa: TID252
 
+RESOURCE_OPTIONS = {
+    "name": {"type": "str", "required": True},
+    "config": {"type": "dict"},
+}
+
 
 def main() -> NoReturn:
-    argument_spec = get_base_arguments()
-    argument_spec["outpost"] = {
-        "type": "dict",
-        "required": True,
-        "options": {
-            "name": {"type": "str", "required": True},
-            "config": {
-                "type": "dict",
-                "required": True,
-                "options": {
-                    "authentik_host": {"type": "str", "required": True},
-                },
-            },
-        },
-    }
-
     module = AnsibleModule(
-        argument_spec=argument_spec,
+        argument_spec=get_base_arguments() | RESOURCE_OPTIONS,
+        required_if=[["state", "present", ["config"]]],
         supports_check_mode=True,
     )
 
-    outpost = module.params["outpost"]
+    outpost = {key: module.params[key] for key in RESOURCE_OPTIONS}
     name = outpost["name"]
 
     execute(

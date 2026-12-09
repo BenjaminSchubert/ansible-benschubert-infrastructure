@@ -9,55 +9,47 @@ description:
   - See https://docs.goauthentik.io/docs/customize/policies/working_with_policies/
 
 options:
-  binding:
+  enabled:
     description:
-      - The configuration for the binding
-      - At least one of C(group), C(policy) or C(user) needs to be provided
-    type: dict
+      - Whether the policy is enabled or not
+    type: bool
+    default: true
+  failure_result:
+    description:
+      - The result if the policy execution fails
+    type: bool
+    default: false
+  group:
+    description:
+      - The pk of the group to allow/deny access to the given flow or application
+    type: str
+    default: null
+  negate:
+    description:
+      - Negates the outcome of the policy
+    type: bool
+    default: false
+  order:
+    description:
+      - The place in the list of policies bindings where this needs to be
+        evaluated
+    type: int
+  policy:
+    description:
+      - The policy to bind against the target
+    type: str
+    default: null
+  target:
+    description:
+      - The pk of the flow or application against which the policy must be
+        bound
+    type: str
     required: true
-    suboptions:
-      enabled:
-        description:
-          - Whether the policy is enabled or not
-        type: bool
-        default: true
-      failure_result:
-        description:
-          - The result if the policy execution fails
-        type: bool
-        default: false
-      group:
-        description:
-          - The pk of the group to allow/deny access to the given flow or application
-        type: str
-        default: null
-      negate:
-        description:
-          - Negates the outcome of the policy
-        type: bool
-        default: false
-      order:
-        description:
-          - The place in the list of policies bindings where this needs to be
-            evaluated
-        type: int
-        required: true
-      policy:
-        description:
-          - The policy to bind against the target
-        type: str
-        default: null
-      target:
-        description:
-          - The pk of the flow or application against which the policy must be
-            bound
-        type: str
-        required: true
-      user:
-        description:
-          - The pk of the user to allow/deny access to the given flow or application
-        type: str
-        default: null
+  user:
+    description:
+      - The pk of the user to allow/deny access to the given flow or application
+    type: str
+    default: null
 
 extends_documentation_fragment:
   - benschubert.infrastructure.authentik
@@ -69,32 +61,29 @@ author:
 
 EXAMPLES = """
 - name: Restrict access to app {{ app }} to group {{ group }}
-  benschubert.infrastructure.policy_binding:
+  benschubert.infrastructure.authentik_policy_binding:
     authentik_token: <my-secret-token>
     authentik_url: https://authentik.test
-    binding:
-      group: "{{ group.pk }}"
-      order: 0
-      target: "{{ app.pk }}"
+    group: "{{ group.pk }}"
+    order: 0
+    target: "{{ app.pk }}"
 
 - name: Forbid access to app {{ app }} from user {{ user }}
-  benschubert.infrastructure.policy_binding:
+  benschubert.infrastructure.authentik_policy_binding:
     authentik_token: <my-secret-token>
     authentik_url: https://authentik.test
-    binding:
-      negate: true
-      order: 0
-      user: "{{ user.pk }}"
-      target: "{{ app.pk }}"
+    negate: true
+    order: 0
+    user: "{{ user.pk }}"
+    target: "{{ app.pk }}"
 
 - name: Bind the policy {{ policy }} to the flow {{ flow }}
-  benschubert.infrastructure.policy_binding:
+  benschubert.infrastructure.authentik_policy_binding:
     authentik_token: <my-secret-token>
     authentik_url: https://authentik.test
-    binding:
-      order: 0
-      policy: "{{ policy.pk }}"
-      target: "{{ flow.pk }}"
+    order: 0
+    policy: "{{ policy.pk }}"
+    target: "{{ flow.pk }}"
 """
 
 
@@ -104,31 +93,27 @@ from ansible.module_utils.basic import AnsibleModule
 
 from ..module_utils.authentik import Authentik, execute, get_base_arguments  # noqa: TID252
 
+RESOURCE_OPTIONS = {
+    "enabled": {"type": "bool", "default": True},
+    "failure_result": {"type": "bool", "default": False},
+    "group": {"type": "str"},
+    "negate": {"type": "bool", "default": False},
+    "order": {"type": "int"},
+    "policy": {"type": "str"},
+    "target": {"type": "str", "required": True},
+    "user": {"type": "str"},
+}
+
 
 def main() -> NoReturn:
-    argument_spec = get_base_arguments()
-    argument_spec["binding"] = {
-        "type": "dict",
-        "required": True,
-        "options": {
-            "enabled": {"type": "bool", "default": True},
-            "failure_result": {"type": "bool", "default": False},
-            "group": {"type": "str"},
-            "negate": {"type": "bool", "default": False},
-            "order": {"type": "int", "required": True},
-            "policy": {"type": "str"},
-            "target": {"type": "str", "required": True},
-            "user": {"type": "str"},
-        },
-        "required_one_of": [("group", "policy", "user")],
-    }
-
     module = AnsibleModule(
-        argument_spec=argument_spec,
+        argument_spec=get_base_arguments() | RESOURCE_OPTIONS,
+        required_if=[["state", "present", ["order"]]],
+        required_one_of=[("group", "policy", "user")],
         supports_check_mode=True,
     )
 
-    binding = module.params["binding"]
+    binding = {key: module.params[key] for key in RESOURCE_OPTIONS}
 
     # The Authentik API doesn't allow search by group or user
     def find(authentik: Authentik) -> dict[str, Any] | None:

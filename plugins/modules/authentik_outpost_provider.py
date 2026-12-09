@@ -84,7 +84,7 @@ def main() -> NoReturn:
 
     outpost = authentik.get_one({"name__iexact": outpost_name})
     if outpost is None:
-        module.fail_json("The provided output name does not exist")
+        module.fail_json(msg="The provided output name does not exist")
 
     final_state = copy.deepcopy(outpost)
 

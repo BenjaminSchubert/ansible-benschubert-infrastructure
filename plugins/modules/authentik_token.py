@@ -10,39 +10,31 @@ description:
   - See https://docs.goauthentik.io/docs/add-secure-apps/providers/oauth2/client_credentials
 
 options:
-  token:
+  identifier:
     description:
-      - The configuration for the specified token
-    type: dict
+      - The unique identifier for the token
     required: true
-    suboptions:
-      identifier:
-        description:
-          - The unique identifier for the token
-        required: true
-        type: str
-      intent:
-        description:
-          - "The intended usage for the token:"
-          - "C(app_password): for authenticating against other applications"
-          - "C(api): for authenticating with the Authentik API"
-        type: str
-        choices: [app_password, api]
-        required: true
-      user:
-        description:
-          - The primary key of the user owning the token
-        required: true
-        type: int
-      description:
-        description:
-          - A description to attach to the token
-        type: str
-      expiring:
-        description:
-          - Whether the token expires or not
-        type: bool
-        default: true
+    type: str
+  intent:
+    description:
+      - "The intended usage for the token:"
+      - "C(app_password): for authenticating against other applications"
+      - "C(api): for authenticating with the Authentik API"
+    type: str
+    choices: [app_password, api]
+  user:
+    description:
+      - The primary key of the user owning the token
+    type: int
+  description:
+    description:
+      - A description to attach to the token
+    type: str
+  expiring:
+    description:
+      - Whether the token expires or not
+    type: bool
+    default: true
 
 extends_documentation_fragment:
   - benschubert.infrastructure.authentik
@@ -57,12 +49,18 @@ EXAMPLES = """
   benschubert.infrastructure.authentik_token:
     authentik_token: <my-secret-token>
     authentik_url: https://authentik.test/
-    token:
-      identifier: my-test-token
-      intent: app_password
-      user: 2
-      description: A token used during tests
-      expiring: false
+    identifier: my-test-token
+    intent: app_password
+    user: 2
+    description: A token used during tests
+    expiring: false
+
+- name: Delete the token for user 2
+  benschubert.infrastructure.authentik_token:
+    authentik_token: <my-secret-token>
+    authentik_url: https://authentik.test/
+    state: absent
+    identifier: my-test-token
 """
 
 RETURN = """
@@ -85,31 +83,26 @@ from ansible.module_utils.basic import AnsibleModule
 
 from ..module_utils.authentik import execute, get_base_arguments  # noqa: TID252
 
+RESOURCE_OPTIONS = {
+    "identifier": {"type": "str", "required": True},
+    "intent": {
+        "type": "str",
+        "choices": ["app_password", "api"],
+    },
+    "user": {"type": "int"},
+    "description": {"type": "str", "required": False},
+    "expiring": {"type": "bool", "default": True},
+}
+
 
 def main() -> NoReturn:
-    argument_spec = get_base_arguments()
-    argument_spec["token"] = {
-        "type": "dict",
-        "required": True,
-        "options": {
-            "identifier": {"type": "str", "required": True},
-            "intent": {
-                "type": "str",
-                "choices": ["app_password", "api"],
-                "required": True,
-            },
-            "user": {"type": "int", "required": True},
-            "description": {"type": "str", "required": False},
-            "expiring": {"type": "bool", "default": True},
-        },
-    }
-
     module = AnsibleModule(
-        argument_spec=argument_spec,
+        argument_spec=get_base_arguments() | RESOURCE_OPTIONS,
+        required_if=[["state", "present", ["intent", "user"]]],
         supports_check_mode=True,
     )
 
-    token = module.params["token"]
+    token = {key: module.params[key] for key in RESOURCE_OPTIONS}
 
     execute(
         module,

@@ -10,18 +10,12 @@ description:
   - See https://docs.goauthentik.io/docs/users-sources/groups/
 
 options:
-  group:
+  name:
     description:
-      - The configuration for the specified group
-    type: dict
+      - The name of the group
+      - Will be used to find the right group to create, delete or update.
     required: true
-    suboptions:
-      name:
-        description:
-          - The name of the group
-          - Will be used to find the right group to create, delete or update.
-        required: true
-        type: str
+    type: str
 
 extends_documentation_fragment:
   - benschubert.infrastructure.authentik
@@ -36,8 +30,14 @@ EXAMPLES = """
   benschubert.infrastructure.authentik_group:
     authentik_token: <my-secret-token>
     authentik_url: https://authentik.test/
-    group:
-      name: Grafana Admins
+    name: Grafana Admins
+
+- name: Delete the group named 'Grafana Admins'
+  benschubert.infrastructure.authentik_group:
+    authentik_token: <my-secret-token>
+    authentik_url: https://authentik.test/
+    state: absent
+    name: Grafana Admins
 """
 
 RETURN = """
@@ -61,23 +61,18 @@ from ansible.module_utils.basic import AnsibleModule
 
 from ..module_utils.authentik import execute, get_base_arguments  # noqa: TID252
 
+RESOURCE_OPTIONS = {
+    "name": {"type": "str", "required": True},
+}
+
 
 def main() -> NoReturn:
-    argument_spec = get_base_arguments()
-    argument_spec["group"] = {
-        "type": "dict",
-        "required": True,
-        "options": {
-            "name": {"type": "str", "required": True},
-        },
-    }
-
     module = AnsibleModule(
-        argument_spec=argument_spec,
+        argument_spec=get_base_arguments() | RESOURCE_OPTIONS,
         supports_check_mode=True,
     )
 
-    group = module.params["group"]
+    group = {key: module.params[key] for key in RESOURCE_OPTIONS}
 
     execute(
         module,

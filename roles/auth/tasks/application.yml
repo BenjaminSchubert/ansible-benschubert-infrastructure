@@ -67,15 +67,14 @@
         authentik_url: https://{{ auth_authentik_hostname }}:{{ ingress_https_port }}
         ca_path: "{{ ingress_custom_ca_cert | default(omit) }}"
         validate_certs: "{{ ingress_validate_certs }}"
-        provider:
-          name: "{{ application_name }}"
-          authorization_flow: "{{ _authorization_flow.data.pk }}"
-          grant_types: "{{ provider_oauth2.grant_types }}"
-          invalidation_flow: "{{ _invalidation_flow.data.pk }}"
-          property_mappings: "{{ _scopes.results | map(attribute='data.pk') }}"
-          signing_key: "{{ _signing_key.data.pk }}"
-          redirect_uris: "{{ provider_oauth2.redirect_uris }}"
-          sub_mode: "{{ provider_oauth2.sub_mode }}"
+        name: "{{ application_name }}"
+        authorization_flow: "{{ _authorization_flow.data.pk }}"
+        grant_types: "{{ provider_oauth2.grant_types }}"
+        invalidation_flow: "{{ _invalidation_flow.data.pk }}"
+        property_mappings: "{{ _scopes.results | map(attribute='data.pk') }}"
+        signing_key: "{{ _signing_key.data.pk }}"
+        redirect_uris: "{{ provider_oauth2.redirect_uris }}"
+        sub_mode: "{{ provider_oauth2.sub_mode }}"
       register: _provider_oauth2_result
 
 - name: Generate the proxy provider for {{ application_name }}
@@ -85,14 +84,12 @@
     authentik_url: https://{{ auth_authentik_hostname }}:{{ ingress_https_port }}
     ca_path: "{{ ingress_custom_ca_cert | default(omit) }}"
     validate_certs: "{{ ingress_validate_certs }}"
-    provider:
-      name: "{{ application_name }}"
-      authorization_flow: "{{ _authorization_flow.data.pk }}"
-      external_host: https://{{ provider_proxy.hostname }}{{
-          "" if ingress_https_port == 443 else ":{}".format(ingress_https_port)
-        }}
-      invalidation_flow: "{{ _invalidation_flow.data.pk }}"
-      mode: forward_single
+    name: "{{ application_name }}"
+    authorization_flow: "{{ _authorization_flow.data.pk }}"
+    # yamllint disable-line rule:line-length
+    external_host: https://{{ provider_proxy.hostname }}{{ "" if ingress_https_port == 443 else ":{}".format(ingress_https_port) }}
+    invalidation_flow: "{{ _invalidation_flow.data.pk }}"
+    mode: forward_single
   register: _provider_proxy_result
 
 - name: Retrieve proxy for {{ application_name }}
@@ -109,14 +106,13 @@
     authentik_url: https://{{ auth_authentik_hostname }}:{{ ingress_https_port }}
     ca_path: "{{ ingress_custom_ca_cert | default(omit) }}"
     validate_certs: "{{ ingress_validate_certs }}"
-    application:
-      name: "{{ application_name }}"
-      slug: "{{ application_slug }}"
-      provider: "{{ _provider_result.data.pk }}"
-      group: "{{ group }}"
-      open_in_new_tab: true
-      meta_description: "{{ meta_description }}"
-      meta_icon: "{{ icon_url }}"
+    name: "{{ application_name }}"
+    slug: "{{ application_slug }}"
+    provider: "{{ _provider_result.data.pk }}"
+    group: "{{ group }}"
+    open_in_new_tab: true
+    meta_description: "{{ meta_description }}"
+    meta_icon: "{{ icon_url }}"
   register: _app
 
 - name: Configure the internal outpost for {{ application_name }}
@@ -125,10 +121,9 @@
     authentik_url: https://{{ auth_authentik_hostname }}:{{ ingress_https_port }}
     ca_path: "{{ ingress_custom_ca_cert | default(omit) }}"
     validate_certs: "{{ ingress_validate_certs }}"
-    outpost:
-      name: authentik Embedded Outpost
-      config:
-        authentik_host: https://{{ auth_authentik_hostname }}:{{ ingress_https_port }}
+    name: authentik Embedded Outpost
+    config:
+      authentik_host: https://{{ auth_authentik_hostname }}:{{ ingress_https_port }}
 
 - name: Register the application against the internal provider for {{ application_name }}
   when: (provider_proxy | default(none)) is not none
@@ -149,8 +144,7 @@
         authentik_url: https://{{ auth_authentik_hostname }}:{{ ingress_https_port }}
         ca_path: "{{ ingress_custom_ca_cert | default(omit) }}"
         validate_certs: "{{ ingress_validate_certs }}"
-        group:
-          name: "{{ item }}"
+        name: "{{ item }}"
       loop: "{{ allowlisted_groups or [] }}"
       register: _groups
 
@@ -160,10 +154,9 @@
         authentik_url: https://{{ auth_authentik_hostname }}:{{ ingress_https_port }}
         ca_path: "{{ ingress_custom_ca_cert | default(omit) }}"
         validate_certs: "{{ ingress_validate_certs }}"
-        binding:
-          group: "{{ item.data.pk }}"
-          order: 0
-          target: "{{ _app.data.pk }}"
+        group: "{{ item.data.pk }}"
+        order: 0
+        target: "{{ _app.data.pk }}"
       loop: "{{ _groups.results }}"
       loop_control:
         label: "{{ item.data.name }}"
