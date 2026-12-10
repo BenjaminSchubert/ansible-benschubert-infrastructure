@@ -1,0 +1,126 @@
+---
+- name: Get the provider authorization flow
+  benschubert.infrastructure.authentik_flow_info:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    slug: default-provider-authorization-explicit-consent
+  register: _authorization_flow
+
+- name: Get the provider invalidation flow
+  benschubert.infrastructure.authentik_flow_info:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    slug: default-provider-invalidation-flow
+  register: _invalidation_flow
+
+- name: Get the default OAuth2 property mappings
+  benschubert.infrastructure.authentik_propertymappings_scope_info:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    scope_name: openid
+  register: _openid_mapping
+
+- name: Get the profile OAuth2 property mappings
+  benschubert.infrastructure.authentik_propertymappings_scope_info:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    scope_name: profile
+  register: _profile_mapping
+
+- name: Get the default certificate information
+  benschubert.infrastructure.authentik_certificate_info:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: authentik Self-signed Certificate
+  register: _certificate_info
+
+- name: Create the test OAuth2 provider
+  benschubert.infrastructure.authentik_provider_oauth2:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: integration-test-oauth2-provider
+    authorization_flow: "{{ _authorization_flow.data.pk }}"
+    grant_types:
+      - authorization_code
+      - refresh_token
+    invalidation_flow: "{{ _invalidation_flow.data.pk }}"
+    redirect_uris:
+      - url: https://integration-test-oauth2-provider.test/callback
+        matching_mode: strict
+    property_mappings: "{{ [_profile_mapping.data.pk, _openid_mapping.data.pk] }}"
+    signing_key: "{{ _certificate_info.data.pk }}"
+    state: present
+  register: _oauth2_created
+
+- name: Verify the OAuth2 provider was created
+  ansible.builtin.assert:
+    that:
+      - _oauth2_created.changed
+      - _oauth2_created.data.pk is defined
+      - _oauth2_created.data.client_id is defined
+
+- name: Get the OAuth2 provider information
+  benschubert.infrastructure.authentik_provider_info:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: integration-test-oauth2-provider
+    type: oauth2
+  register: _oauth2_info
+
+- name: Verify the OAuth2 provider exists
+  ansible.builtin.assert:
+    that:
+      - _oauth2_info.data.pk == _oauth2_created.data.pk
+
+- name: Ensure the OAuth2 provider creation is idempotent
+  benschubert.infrastructure.authentik_provider_oauth2:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: integration-test-oauth2-provider
+    authorization_flow: "{{ _authorization_flow.data.pk }}"
+    grant_types:
+      - authorization_code
+      - refresh_token
+    invalidation_flow: "{{ _invalidation_flow.data.pk }}"
+    redirect_uris:
+      - url: https://integration-test-oauth2-provider.test/callback
+        matching_mode: strict
+    property_mappings: "{{ [_profile_mapping.data.pk, _openid_mapping.data.pk] }}"
+    signing_key: "{{ _certificate_info.data.pk }}"
+    state: present
+  register: _oauth2_idempotent
+
+- name: Verify re-running the OAuth2 creation does not report changes
+  ansible.builtin.assert:
+    that:
+      - not _oauth2_idempotent.changed
+
+##
+# Cleanups
+##
+- name: Delete the OAuth2 provider
+  benschubert.infrastructure.authentik_provider_oauth2:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: integration-test-oauth2-provider
+    state: absent
+  register: _oauth2_deleted
+
+- name: Verify the OAuth2 provider was deleted
+  ansible.builtin.assert:
+    that:
+      - _oauth2_deleted.changed
+      - _oauth2_deleted.data is none
+
+- name: Ensure deleting a non-existing OAuth2 provider reports no change
+  benschubert.infrastructure.authentik_provider_oauth2:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: integration-test-oauth2-provider
+    state: absent
+  register: _oauth2_deleted_again
+
+- name: Verify deleting a non-existing OAuth2 provider reports no change
+  ansible.builtin.assert:
+    that:
+      - not _oauth2_deleted_again.changed

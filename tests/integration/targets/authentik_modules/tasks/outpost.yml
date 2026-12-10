@@ -1,0 +1,44 @@
+---
+- name: Update the embedded outpost configuration
+  benschubert.infrastructure.authentik_outpost:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: authentik Embedded Outpost
+    config:
+      authentik_host: "{{ authentik_integration_http_url }}"
+    state: present
+  register: _outpost_updated
+
+- name: Verify the outpost was updated
+  ansible.builtin.assert:
+    that:
+      - _outpost_updated.changed
+      - _outpost_updated.data.config.authentik_host == authentik_integration_http_url
+
+- name: Ensure the outpost update is idempotent
+  benschubert.infrastructure.authentik_outpost:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: authentik Embedded Outpost
+    config:
+      authentik_host: "{{ authentik_integration_http_url }}"
+    state: present
+  register: _outpost_idempotent
+
+- name: Verify re-running the outpost update does not report changes
+  ansible.builtin.assert:
+    that:
+      - not _outpost_idempotent.changed
+
+- name: Get the default certificate information
+  benschubert.infrastructure.authentik_certificate_info:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: authentik Self-signed Certificate
+  register: _certificate_info
+
+- name: Verify the default certificate exists
+  ansible.builtin.assert:
+    that:
+      - _certificate_info.data is not none
+      - _certificate_info.data.fingerprint_sha256 is defined

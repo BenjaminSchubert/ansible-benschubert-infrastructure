@@ -1,0 +1,107 @@
+---
+- name: Create the test scope
+  benschubert.infrastructure.authentik_propertymappings_scope:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: Integration test scope
+    scope_name: integration_test_scope
+    description: Scope used by the collection's integration tests
+    expression: "return {'test': True}"
+    state: present
+  register: _created
+
+- name: Verify the scope was created
+  ansible.builtin.assert:
+    that:
+      - _created.changed
+      - _created.data.pk is defined
+      - _created.data.scope_name == "integration_test_scope"
+
+- name: Get the scope information
+  benschubert.infrastructure.authentik_propertymappings_scope_info:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    scope_name: integration_test_scope
+  register: _info
+
+- name: Verify the scope exists
+  vars:
+    _expected_expression: "return {'test': True}"
+  ansible.builtin.assert:
+    that:
+      - _info.data.pk == _created.data.pk
+      - _info.data.expression == _expected_expression
+
+- name: Ensure the scope creation is idempotent
+  benschubert.infrastructure.authentik_propertymappings_scope:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: Integration test scope
+    scope_name: integration_test_scope
+    description: Scope used by the collection's integration tests
+    expression: "return {'test': True}"
+    state: present
+  register: _idempotent
+
+- name: Verify re-running the creation does not report changes
+  ansible.builtin.assert:
+    that:
+      - not _idempotent.changed
+
+- name: Update the scope expression
+  benschubert.infrastructure.authentik_propertymappings_scope:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: Integration test scope
+    scope_name: integration_test_scope
+    description: Scope used by the collection's integration tests
+    expression: "return {'test': False}"
+    state: present
+  register: _updated
+
+- name: Verify the update was detected
+  vars:
+    _expected_expression: "return {'test': False}"
+  ansible.builtin.assert:
+    that:
+      - _updated.changed
+      - _updated.data.expression == _expected_expression
+
+- name: Get a non-existing scope information
+  benschubert.infrastructure.authentik_propertymappings_scope_info:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    scope_name: integration_test_scope-nonexisting
+  register: _info_nonexisting
+
+- name: Verify querying a non-existing scope returns no data
+  ansible.builtin.assert:
+    that:
+      - _info_nonexisting.data is none
+
+- name: Delete the scope
+  benschubert.infrastructure.authentik_propertymappings_scope:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: Integration test scope
+    state: absent
+  register: _deleted
+
+- name: Verify the scope was deleted
+  ansible.builtin.assert:
+    that:
+      - _deleted.changed
+      - _deleted.data is none
+
+- name: Ensure deleting a non-existing scope reports no change
+  benschubert.infrastructure.authentik_propertymappings_scope:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: Integration test scope
+    state: absent
+  register: _deleted_again
+
+- name: Verify deleting a non-existing scope reports no change
+  ansible.builtin.assert:
+    that:
+      - not _deleted_again.changed

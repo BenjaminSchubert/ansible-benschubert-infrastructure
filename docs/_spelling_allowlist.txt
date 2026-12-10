@@ -28,6 +28,7 @@ nftables
 OAuth
 oauth
 oifname
+pbm
 podman
 postgres
 propertymappings

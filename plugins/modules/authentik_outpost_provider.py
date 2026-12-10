@@ -92,7 +92,7 @@ def main() -> NoReturn:
         if provider_pk not in outpost["providers"]:
             module.exit_json(changed=False, data=outpost)
 
-        final_state["providers"].pop(provider_pk)
+        final_state["providers"].remove(provider_pk)
         msg = "provider removed"
     else:
         if provider_pk in outpost["providers"]:

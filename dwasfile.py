@@ -193,6 +193,44 @@ register_step_group(
 # Test
 ##
 @managed_step(
+    ["--group=ansible-integration"],
+    dependencies_sync=True,
+    description="Integration tests for the collection modules",
+    passenv=["DBUS_SESSION_BUS_ADDRESS", "HOME", "XDG_RUNTIME_DIR"],
+    requires=["build"],
+)
+def integration(step: StepRunner, user_args: list[str] | None) -> None:
+    if user_args is None:
+        user_args = ["authentik_modules"]
+
+    command = [
+        "ansible-test",
+        "integration",
+        *user_args,
+        "--local",
+        # Install the coverage dependency as Ansible expects and pins
+        "--requirements",
+        f"--python={sys.version_info.major}.{sys.version_info.minor}",
+        "--coverage",
+    ]
+    if step.config.colors:
+        command.append("--color=yes")
+
+    try:
+        step.run(
+            command,
+            cwd=_get_collection_path(step),
+            env={"ANSIBLE_HOME": str(step.cache_path / "ansible")},
+        )
+    finally:
+        step.run(
+            ["ansible-test", "coverage", "report"],
+            cwd=_get_collection_path(step),
+            env={"ANSIBLE_HOME": str(step.cache_path / "ansible")},
+        )
+
+
+@managed_step(
     ["--only-group=tests"],
     dependencies_sync=True,
     description="Run molecule tests against the collection",

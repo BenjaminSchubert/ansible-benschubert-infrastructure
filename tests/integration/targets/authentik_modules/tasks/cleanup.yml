@@ -1,0 +1,20 @@
+---
+- name: Remove the authentik worker container
+  containers.podman.podman_container:
+    name: "{{ authentik_integration_container_prefix }}-worker"
+    state: absent
+
+- name: Remove the authentik server container
+  containers.podman.podman_container:
+    name: "{{ authentik_integration_container_prefix }}-server"
+    state: absent
+
+- name: Remove the postgres container
+  containers.podman.podman_container:
+    name: "{{ authentik_integration_container_prefix }}-postgres"
+    state: absent
+
+- name: Remove the isolated network
+  containers.podman.podman_network:
+    name: "{{ authentik_integration_container_prefix }}-network"
+    state: absent

@@ -1,0 +1,121 @@
+---
+- name: Create the test group
+  benschubert.infrastructure.authentik_group:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: "{{ authentik_integration_group_name }}"
+    state: present
+  register: _created
+
+- name: Verify the group was created
+  ansible.builtin.assert:
+    that:
+      - _created.changed
+      - _created.data.pk is defined
+      - _created.data.name == authentik_integration_group_name
+
+- name: Get the group information
+  benschubert.infrastructure.authentik_group_info:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: "{{ authentik_integration_group_name }}"
+  register: _info
+
+- name: Verify the group exists
+  ansible.builtin.assert:
+    that:
+      - _info.data.pk == _created.data.pk
+
+- name: Ensure the group creation is idempotent
+  benschubert.infrastructure.authentik_group:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: "{{ authentik_integration_group_name }}"
+    state: present
+  register: _idempotent
+
+- name: Verify re-running the creation does not report changes
+  ansible.builtin.assert:
+    that:
+      - not _idempotent.changed
+
+- name: Get the default authentication flow
+  benschubert.infrastructure.authentik_flow_info:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    slug: default-authentication-flow
+  register: _authentication_flow
+
+- name: Bind the group to the flow
+  benschubert.infrastructure.authentik_policy_binding:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    group: "{{ _created.data.pk }}"
+    order: 0
+    target: "{{ _authentication_flow.data.policybindingmodel_ptr_id }}"
+    state: present
+  register: _binding
+
+- name: Verify the binding was created
+  ansible.builtin.assert:
+    that:
+      - _binding.changed
+
+- name: Ensure the binding creation is idempotent
+  benschubert.infrastructure.authentik_policy_binding:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    group: "{{ _created.data.pk }}"
+    order: 0
+    target: "{{ _authentication_flow.data.policybindingmodel_ptr_id }}"
+    state: present
+  register: _binding_idempotent
+
+- name: Verify re-running the binding does not report changes
+  ansible.builtin.assert:
+    that:
+      - not _binding_idempotent.changed
+
+##
+# Cleanups
+##
+- name: Remove the binding
+  benschubert.infrastructure.authentik_policy_binding:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    group: "{{ _created.data.pk }}"
+    target: "{{ _authentication_flow.data.policybindingmodel_ptr_id }}"
+    state: absent
+  register: _binding_removed
+
+- name: Verify the binding was removed
+  ansible.builtin.assert:
+    that:
+      - _binding_removed.changed
+
+- name: Delete the group
+  benschubert.infrastructure.authentik_group:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: "{{ authentik_integration_group_name }}"
+    state: absent
+  register: _deleted
+
+- name: Verify the group was deleted
+  ansible.builtin.assert:
+    that:
+      - _deleted.changed
+      - _deleted.data is none
+
+- name: Ensure deleting a non-existing group reports no change
+  benschubert.infrastructure.authentik_group:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: "{{ authentik_integration_group_name }}"
+    state: absent
+  register: _deleted_again
+
+- name: Verify deleting a non-existing group reports no change
+  ansible.builtin.assert:
+    that:
+      - not _deleted_again.changed

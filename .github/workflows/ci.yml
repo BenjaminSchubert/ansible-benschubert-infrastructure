@@ -132,6 +132,42 @@ jobs:
   ###
   # Tests
   ###
+  integration:
+    name: integration
+    env:
+      PY_COLORS: 1
+      ANSIBLE_FORCE_COLOR: 1
+    # FIXME: Pinned to ubuntu-24.04: the 26.04 runner image ships an AppArmor
+    #        profile for `pasta` that blocks podman's SIGTERM during rootless
+    #        network teardown, breaking container cleanup.
+    # https://github.com/actions/runner-images/issues/15182
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Install python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ env.PYTHON }}
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: uv sync --locked --no-default-groups --group ansible-integration
+      - name: Install the collection and its dependencies
+        run: uv run --no-sync ansible-galaxy collection install . --collections-path ${{ github.workspace }}
+      - name: Run the integration tests
+        working-directory: ansible_collections/benschubert/infrastructure
+        run: >-
+          ${{ github.workspace }}/.venv/bin/ansible-test integration authentik_modules
+          --local --requirements --python=${{ env.PYTHON }} --coverage --color=yes
+      - name: Print the coverage report
+        if: ${{ !cancelled() }}
+        working-directory: ansible_collections/benschubert/infrastructure
+        run: ${{ github.workspace }}/.venv/bin/ansible-test coverage report --color=yes
+
   molecule:
     name: molecule
     env:

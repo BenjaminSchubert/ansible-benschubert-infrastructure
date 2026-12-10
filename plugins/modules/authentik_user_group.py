@@ -87,7 +87,7 @@ def main() -> NoReturn:
         if group_pk not in user["groups"]:
             module.exit_json(changed=False, data=user)
 
-        final_state["groups"].pop(group_pk)
+        final_state["groups"].remove(group_pk)
         msg = "user removed from group"
     else:
         if group_pk in user["groups"]:

@@ -1,0 +1,15 @@
+---
+authentik_integration_image: ghcr.io/goauthentik/server:2026.8
+authentik_integration_postgres_image: docker.io/library/postgres:latest
+authentik_integration_container_prefix: authentik-group-test
+
+# Authentik bootstraps a superadmin with a known password on first start,
+# letting us also seed an API token via AUTHENTIK_BOOTSTRAP_TOKEN.
+authentik_integration_bootstrap_token: integration-test-bootstrap-token
+authentik_integration_secret_key: integration-test-secret-key
+authentik_integration_postgres_password: integration-test-postgres-password
+
+# Resource names used by the tests themselves.
+authentik_integration_group_name: integration-test-group
+authentik_integration_user_username: integration-test-user
+authentik_integration_service_account_username: integration-test-service-account

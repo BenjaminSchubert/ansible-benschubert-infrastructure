@@ -1,0 +1,134 @@
+---
+- name: Create the test user
+  benschubert.infrastructure.authentik_user:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: Integration Test User
+    username: "{{ authentik_integration_user_username }}"
+    state: present
+  register: _created
+
+- name: Verify the user was created
+  ansible.builtin.assert:
+    that:
+      - _created.changed
+      - _created.data.pk is defined
+      - _created.data.username == authentik_integration_user_username
+      - _created.data.type == "internal"
+
+- name: Get the user information
+  benschubert.infrastructure.authentik_user_info:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    username: "{{ authentik_integration_user_username }}"
+  register: _info
+
+- name: Verify the user exists
+  ansible.builtin.assert:
+    that:
+      - _info.data.pk == _created.data.pk
+      - _info.data.username == authentik_integration_user_username
+
+- name: Ensure the user creation is idempotent
+  benschubert.infrastructure.authentik_user:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: Integration Test User
+    username: "{{ authentik_integration_user_username }}"
+    state: present
+  register: _idempotent
+
+- name: Verify re-running the creation does not report changes
+  ansible.builtin.assert:
+    that:
+      - not _idempotent.changed
+
+- name: Create the test service account
+  benschubert.infrastructure.authentik_user:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: Integration Test Service Account
+    username: "{{ authentik_integration_service_account_username }}"
+    path: service-accounts
+    type: service_account
+    state: present
+  register: _service_account_created
+
+- name: Verify the service account was created
+  ansible.builtin.assert:
+    that:
+      - _service_account_created.changed
+      - _service_account_created.data.type == "service_account"
+      - _service_account_created.data.path == "service-accounts"
+
+- name: Ensure the service account creation is idempotent
+  benschubert.infrastructure.authentik_user:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: Integration Test Service Account
+    username: "{{ authentik_integration_service_account_username }}"
+    path: service-accounts
+    type: service_account
+    state: present
+  register: _service_account_idempotent
+
+- name: Verify re-running the service account creation does not report changes
+  ansible.builtin.assert:
+    that:
+      - not _service_account_idempotent.changed
+
+##
+# Cleanups
+##
+- name: Get a non-existing user information
+  benschubert.infrastructure.authentik_user_info:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    username: "{{ authentik_integration_user_username }}-nonexisting"
+  register: _info_nonexisting
+
+- name: Verify querying a non-existing user returns no data
+  ansible.builtin.assert:
+    that:
+      - _info_nonexisting.data is none
+
+- name: Delete the user
+  benschubert.infrastructure.authentik_user:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    username: "{{ authentik_integration_user_username }}"
+    state: absent
+  register: _deleted
+
+- name: Verify the user was deleted
+  ansible.builtin.assert:
+    that:
+      - _deleted.changed
+      - _deleted.data is none
+
+- name: Delete the service account
+  benschubert.infrastructure.authentik_user:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    username: "{{ authentik_integration_service_account_username }}"
+    state: absent
+  register: _service_account_deleted
+
+- name: Verify the service account was deleted
+  ansible.builtin.assert:
+    that:
+      - _service_account_deleted.changed
+      - _service_account_deleted.data is none
+
+- name: Ensure deleting a non-existing user reports no change
+  benschubert.infrastructure.authentik_user:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    username: "{{ authentik_integration_user_username }}"
+    state: absent
+  register: _deleted_again
+
+- name: Verify deleting a non-existing user reports no change
+  ansible.builtin.assert:
+    that:
+      - not _deleted_again.changed

@@ -1,0 +1,33 @@
+---
+- name: Run the tests
+  block:
+    - name: Start authentik containers
+      ansible.builtin.import_tasks: setup.yml
+
+    - name: Run the authentik_group module tests
+      ansible.builtin.import_tasks: group.yml
+
+    - name: Run the authentik_user module tests
+      ansible.builtin.import_tasks: user.yml
+
+    - name: Run the authentik_propertymappings_scope module tests
+      ansible.builtin.import_tasks: scope.yml
+
+    - name: Run the authentik_token module tests
+      ansible.builtin.import_tasks: token.yml
+
+    - name: Run the authentik_provider_proxy and authentik_application module tests
+      ansible.builtin.import_tasks: application.yml
+
+    - name: Run the authentik_outpost and authentik_certificate_info module tests
+      ansible.builtin.import_tasks: outpost.yml
+
+    - name: Run the authentik_provider_oauth2 and authentik_provider_info module tests
+      ansible.builtin.import_tasks: provider_oauth2.yml
+
+    - name: Run the authentik_user_group module tests
+      ansible.builtin.import_tasks: membership.yml
+
+  always:
+    - name: Cleanup the test environment
+      ansible.builtin.import_tasks: cleanup.yml
