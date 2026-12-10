@@ -1,0 +1,106 @@
+---
+- name: Create a group for the membership tests
+  benschubert.infrastructure.authentik_group:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: integration-test-membership-group
+    state: present
+  register: _membership_group
+
+- name: Create a user for the membership tests
+  benschubert.infrastructure.authentik_user:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: Integration Test Member
+    username: "{{ authentik_integration_user_username }}-member"
+    path: service-accounts
+    type: service_account
+    state: present
+  register: _membership_user
+
+- name: Add the user to the group
+  benschubert.infrastructure.authentik_user_group:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    group_pk: "{{ _membership_group.data.pk }}"
+    user_pk: "{{ _membership_user.data.pk }}"
+    state: present
+  register: _added
+
+- name: Verify the user was added to the group
+  ansible.builtin.assert:
+    that:
+      - _added.changed
+      - _membership_group.data.pk in _added.data.groups
+
+- name: Ensure adding the user to the group is idempotent
+  benschubert.infrastructure.authentik_user_group:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    group_pk: "{{ _membership_group.data.pk }}"
+    user_pk: "{{ _membership_user.data.pk }}"
+    state: present
+  register: _added_idempotent
+
+- name: Verify re-running the membership does not report changes
+  ansible.builtin.assert:
+    that:
+      - not _added_idempotent.changed
+
+##
+# Cleanups
+##
+- name: Remove the user from the group
+  benschubert.infrastructure.authentik_user_group:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    group_pk: "{{ _membership_group.data.pk }}"
+    user_pk: "{{ _membership_user.data.pk }}"
+    state: absent
+  register: _removed
+
+- name: Verify the user was removed from the group
+  ansible.builtin.assert:
+    that:
+      - _removed.changed
+      - _membership_group.data.pk not in _removed.data.groups
+
+- name: Ensure removing the user from the group is idempotent
+  benschubert.infrastructure.authentik_user_group:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    group_pk: "{{ _membership_group.data.pk }}"
+    user_pk: "{{ _membership_user.data.pk }}"
+    state: absent
+  register: _removed_idempotent
+
+- name: Verify re-running the removal does not report changes
+  ansible.builtin.assert:
+    that:
+      - not _removed_idempotent.changed
+
+- name: Delete the membership user
+  benschubert.infrastructure.authentik_user:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    username: "{{ authentik_integration_user_username }}-member"
+    state: absent
+  register: _user_deleted
+
+- name: Verify the membership user was deleted
+  ansible.builtin.assert:
+    that:
+      - _user_deleted.changed
+
+- name: Delete the membership group
+  benschubert.infrastructure.authentik_group:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: integration-test-membership-group
+    state: absent
+  register: _group_deleted
+
+- name: Verify the membership group was deleted
+  ansible.builtin.assert:
+    that:
+      - _group_deleted.changed

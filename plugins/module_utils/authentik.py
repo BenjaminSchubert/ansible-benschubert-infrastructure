@@ -201,6 +201,12 @@ def execute(
     """
     authentik = Authentik(module, api_slug)
 
+    # Unset options arrive as None.
+    # Drop them so they don't override server-side values on update.
+    desired_value = {
+        key: value for key, value in desired_value.items() if value is not None
+    }
+
     if pk := desired_value.get(pk_name):
         existing_value = authentik.get(pk)
     elif find is not None:

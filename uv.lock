@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.12"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -160,6 +160,9 @@ dependencies = [
 ]
 
 [package.dev-dependencies]
+ansible-integration = [
+    { name = "pip" },
+]
 ansible-lint = [
     { name = "ansible-lint" },
 ]
@@ -240,6 +243,7 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
+ansible-integration = [{ name = "pip" }]
 ansible-lint = [{ name = "ansible-lint" }]
 dev = [
     { name = "ansible-lint" },
@@ -1621,6 +1625,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/73/c9/c67fc465afa7990cb74c0044039c2f3a1992b8ef6ae1d2c69b7c12613a9b/perky-0.9.3.tar.gz", hash = "sha256:ae847c4ff1f5e2bde74097eb7a29a1411bc22912142ba4c8cf08d77789823f08", size = 35475, upload-time = "2024-09-19T05:38:49.617Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/ff/c6/1c55fd512e9d613ec849a36662eae3758b8a4269771667f9c7a13f25a538/perky-0.9.3-py3-none-any.whl", hash = "sha256:ebe0c58ee35951b1b878d5acb98bda4aa3e2067cd397baf1a3721f7f7da5acd4", size = 22067, upload-time = "2024-09-19T05:38:47.452Z" },
+]
+
+[[package]]
+name = "pip"
+version = "26.3.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/a0/8b/08f444d34df3d628402a0ab6ba23de930808fe69f56f4a6cd25aecbf7609/pip-26.3.1.tar.gz", hash = "sha256:ee241985dd691cdaad474d27452e5014a546fb24b174c8b6419f8b77792c6a79", size = 1934584, upload-time = "2026-12-10T06:47:35.631Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/81/58/267b69da183283de67d6f1567dca30b7725f556a5a96451a096e426097e4/pip-26.3.1-py3-none-any.whl", hash = "sha256:5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb", size = 1951159, upload-time = "2026-12-10T06:47:33.919Z" },
 ]
 
 [[package]]

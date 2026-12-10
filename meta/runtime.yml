@@ -1,2 +1,23 @@
 ---
 requires_ansible: ">=2.15.0,<2.23.0"
+
+action_groups:
+  authentik:
+    - authentik_application
+    - authentik_certificate_info
+    - authentik_flow_info
+    - authentik_group
+    - authentik_group_info
+    - authentik_outpost
+    - authentik_outpost_provider
+    - authentik_policy_binding
+    - authentik_propertymappings_scope
+    - authentik_propertymappings_scope_info
+    - authentik_provider_info
+    - authentik_provider_oauth2
+    - authentik_provider_proxy
+    - authentik_token
+    - authentik_token_value
+    - authentik_user
+    - authentik_user_group
+    - authentik_user_info

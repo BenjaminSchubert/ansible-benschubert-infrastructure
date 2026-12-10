@@ -41,8 +41,8 @@ options:
     default: null
   target:
     description:
-      - The pk of the flow or application against which the policy must be
-        bound
+      - The pk or pbm uuid of the flow or application against which the
+        policy must be bound
     type: str
     required: true
   user:
@@ -83,7 +83,7 @@ EXAMPLES = """
     authentik_url: https://authentik.test
     order: 0
     policy: "{{ policy.pk }}"
-    target: "{{ flow.pk }}"
+    target: "{{ flow.policybindingmodel_ptr_id }}"
 """
 
 
@@ -103,6 +103,21 @@ RESOURCE_OPTIONS = {
     "target": {"type": "str", "required": True},
     "user": {"type": "str"},
 }
+
+
+def _compare(
+    existing: dict[str, Any] | None, final: dict[str, Any] | None
+) -> bool:
+    # The API accepts any PolicyBindingModel-derived pk or pbm uuid as
+    # `target`` but returns the bound object's own pk, so the two
+    # representations never compare equal. `target`` equality is already
+    # guaranteed by the lookup, so compare everything else.
+    if existing is None or final is None:
+        return existing == final
+
+    return {
+        key: value for key, value in existing.items() if key != "target"
+    } == {key: value for key, value in final.items() if key != "target"}
 
 
 def main() -> NoReturn:
@@ -140,6 +155,7 @@ def main() -> NoReturn:
         desired_value=binding,
         state=module.params["state"],
         find=find,
+        compare=_compare,
     )
 
 

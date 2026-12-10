@@ -1,0 +1,117 @@
+---
+- name: Create a user to own the tokens
+  benschubert.infrastructure.authentik_user:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: Token Owner
+    username: "{{ authentik_integration_user_username }}-token-owner"
+    path: service-accounts
+    type: service_account
+    state: present
+  register: _token_owner
+
+- name: Create the test token
+  benschubert.infrastructure.authentik_token:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    identifier: integration-test-token
+    intent: app_password
+    user: "{{ _token_owner.data.pk }}"
+    description: Token used by the collection's integration tests
+    expiring: false
+    state: present
+  register: _created
+
+- name: Verify the token was created
+  ansible.builtin.assert:
+    that:
+      - _created.changed
+      - _created.data.identifier == "integration-test-token"
+      - _created.data.intent == "app_password"
+      - _created.data.expiring == false
+
+- name: Ensure the token creation is idempotent
+  benschubert.infrastructure.authentik_token:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    identifier: integration-test-token
+    intent: app_password
+    user: "{{ _token_owner.data.pk }}"
+    description: Token used by the collection's integration tests
+    expiring: false
+    state: present
+  register: _idempotent
+
+- name: Verify re-running the creation does not report changes
+  ansible.builtin.assert:
+    that:
+      - not _idempotent.changed
+
+- name: Retrieve the token value
+  benschubert.infrastructure.authentik_token_value:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    token: integration-test-token
+  register: _value
+
+- name: Verify the token value is present
+  ansible.builtin.assert:
+    that:
+      - _value.key | length > 0
+
+- name: Retrieve a non-existing token value
+  benschubert.infrastructure.authentik_token_value:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    token: integration-test-token-nonexisting
+  register: _nonexisting_value
+  ignore_errors: true
+
+- name: Verify the retrieval failed as expected
+  ansible.builtin.assert:
+    that:
+      - _nonexisting_value.failed
+      - "'does not exist' in _nonexisting_value.msg"
+
+##
+# Cleanups
+##
+- name: Delete the token
+  benschubert.infrastructure.authentik_token:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    identifier: integration-test-token
+    state: absent
+  register: _deleted
+
+- name: Verify the token was deleted
+  ansible.builtin.assert:
+    that:
+      - _deleted.changed
+      - _deleted.data is none
+
+- name: Ensure deleting a non-existing token reports no change
+  benschubert.infrastructure.authentik_token:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    identifier: integration-test-token
+    state: absent
+  register: _deleted_again
+
+- name: Verify deleting a non-existing token reports no change
+  ansible.builtin.assert:
+    that:
+      - not _deleted_again.changed
+
+- name: Delete the token owner
+  benschubert.infrastructure.authentik_user:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    username: "{{ authentik_integration_user_username }}-token-owner"
+    state: absent
+  register: _owner_deleted
+
+- name: Verify the token owner was deleted
+  ansible.builtin.assert:
+    that:
+      - _owner_deleted.changed

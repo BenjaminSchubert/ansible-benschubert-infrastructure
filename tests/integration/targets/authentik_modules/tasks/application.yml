@@ -1,0 +1,172 @@
+---
+- name: Get the provider authorization flow
+  benschubert.infrastructure.authentik_flow_info:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    slug: default-provider-authorization-explicit-consent
+  register: _authorization_flow
+
+- name: Get the provider invalidation flow
+  benschubert.infrastructure.authentik_flow_info:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    slug: default-provider-invalidation-flow
+  register: _invalidation_flow
+
+- name: Create the test provider
+  benschubert.infrastructure.authentik_provider_proxy:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: integration-test-provider
+    authorization_flow: "{{ _authorization_flow.data.pk }}"
+    external_host: https://integration-test-provider.test
+    invalidation_flow: "{{ _invalidation_flow.data.pk }}"
+    mode: forward_single
+    state: present
+  register: _provider_created
+
+- name: Verify the provider was created
+  ansible.builtin.assert:
+    that:
+      - _provider_created.changed
+      - _provider_created.data.pk is defined
+      - _provider_created.data.mode == "forward_single"
+
+- name: Ensure the provider creation is idempotent
+  benschubert.infrastructure.authentik_provider_proxy:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: integration-test-provider
+    authorization_flow: "{{ _authorization_flow.data.pk }}"
+    external_host: https://integration-test-provider.test
+    invalidation_flow: "{{ _invalidation_flow.data.pk }}"
+    mode: forward_single
+    state: present
+  register: _provider_idempotent
+
+- name: Verify re-running the provider creation does not report changes
+  ansible.builtin.assert:
+    that:
+      - not _provider_idempotent.changed
+
+- name: Create the test application
+  benschubert.infrastructure.authentik_application:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: Integration test application
+    slug: integration-test-application
+    provider: "{{ _provider_created.data.pk }}"
+    meta_description: Application used by the collection's integration tests
+    state: present
+  register: _application_created
+
+- name: Verify the application was created
+  ansible.builtin.assert:
+    that:
+      - _application_created.changed
+      - _application_created.data.slug == "integration-test-application"
+      - _application_created.data.provider == _provider_created.data.pk
+
+- name: Ensure the application creation is idempotent
+  benschubert.infrastructure.authentik_application:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: Integration test application
+    slug: integration-test-application
+    provider: "{{ _provider_created.data.pk }}"
+    meta_description: Application used by the collection's integration tests
+    state: present
+  register: _application_idempotent
+
+- name: Verify re-running the application creation does not report changes
+  ansible.builtin.assert:
+    that:
+      - not _application_idempotent.changed
+
+- name: Attach the provider to the embedded outpost
+  benschubert.infrastructure.authentik_outpost_provider:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    outpost_name: authentik Embedded Outpost
+    provider_pk: "{{ _provider_created.data.pk }}"
+    state: present
+  register: _outpost_attached
+
+- name: Verify the provider was attached to the outpost
+  ansible.builtin.assert:
+    that:
+      - _outpost_attached.changed
+      - _provider_created.data.pk in _outpost_attached.data.providers
+
+- name: Ensure attaching the provider is idempotent
+  benschubert.infrastructure.authentik_outpost_provider:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    outpost_name: authentik Embedded Outpost
+    provider_pk: "{{ _provider_created.data.pk }}"
+    state: present
+  register: _outpost_attached_idempotent
+
+- name: Verify re-running the attachment does not report changes
+  ansible.builtin.assert:
+    that:
+      - not _outpost_attached_idempotent.changed
+
+##
+# Cleanups
+##
+- name: Detach the provider from the embedded outpost
+  benschubert.infrastructure.authentik_outpost_provider:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    outpost_name: authentik Embedded Outpost
+    provider_pk: "{{ _provider_created.data.pk }}"
+    state: absent
+  register: _outpost_detached
+
+- name: Verify the provider was detached from the outpost
+  ansible.builtin.assert:
+    that:
+      - _outpost_detached.changed
+      - _provider_created.data.pk not in _outpost_detached.data.providers
+
+- name: Delete the application
+  benschubert.infrastructure.authentik_application:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    slug: integration-test-application
+    state: absent
+  register: _application_deleted
+
+- name: Verify the application was deleted
+  ansible.builtin.assert:
+    that:
+      - _application_deleted.changed
+      - _application_deleted.data is none
+
+- name: Delete the provider
+  benschubert.infrastructure.authentik_provider_proxy:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: integration-test-provider
+    state: absent
+  register: _provider_deleted
+
+- name: Verify the provider was deleted
+  ansible.builtin.assert:
+    that:
+      - _provider_deleted.changed
+      - _provider_deleted.data is none
+
+- name: Ensure deleting a non-existing provider reports no change
+  benschubert.infrastructure.authentik_provider_proxy:
+    authentik_token: "{{ authentik_integration_bootstrap_token }}"
+    authentik_url: "{{ authentik_integration_http_url }}"
+    name: integration-test-provider
+    state: absent
+  register: _provider_deleted_again
+
+- name: Verify deleting a non-existing provider reports no change
+  ansible.builtin.assert:
+    that:
+      - not _provider_deleted_again.changed

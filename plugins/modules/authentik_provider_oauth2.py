@@ -147,13 +147,31 @@ RESOURCE_OPTIONS = {
 }
 
 
+def _normalize_redirect_uris(
+    uris: list[dict[str, Any]],
+) -> list[dict[str, str]]:
+    return sorted(
+        (
+            {"url": uri["url"], "matching_mode": uri["matching_mode"]}
+            for uri in uris
+        ),
+        key=lambda uri: uri["url"],
+    )
+
+
 def _compare(
     existing: dict[str, Any] | None, final: dict[str, Any] | None
 ) -> bool:
     if existing is not None:
         existing["property_mappings"] = sorted(existing["property_mappings"])
+        existing["redirect_uris"] = _normalize_redirect_uris(
+            existing["redirect_uris"]
+        )
     if final is not None:
         final["property_mappings"] = sorted(final["property_mappings"])
+        final["redirect_uris"] = _normalize_redirect_uris(
+            final["redirect_uris"]
+        )
     return existing == final
 
 

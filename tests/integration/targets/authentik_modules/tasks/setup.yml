@@ -1,0 +1,163 @@
+---
+- name: Remove any leftovers from previous runs
+  containers.podman.podman_container:
+    name: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ authentik_integration_container_prefix }}-postgres"
+    - "{{ authentik_integration_container_prefix }}-server"
+    - "{{ authentik_integration_container_prefix }}-worker"
+
+- name: Ensure the network exists
+  containers.podman.podman_network:
+    name: "{{ authentik_integration_container_prefix }}-network"
+    internal: true
+    state: present
+
+- name: Start the postgres container
+  containers.podman.podman_container:
+    name: "{{ authentik_integration_container_prefix }}-postgres"
+    state: started
+    image: "{{ authentik_integration_postgres_image }}"
+    env:
+      POSTGRES_DB: authentik
+      POSTGRES_USER: authentik
+      POSTGRES_PASSWORD: "{{ authentik_integration_postgres_password }}"
+    network: "{{ authentik_integration_container_prefix }}-network"
+
+- name: Start the authentik server container
+  containers.podman.podman_container:
+    name: "{{ authentik_integration_container_prefix }}-server"
+    state: started
+    image: "{{ authentik_integration_image }}"
+    command: server
+    shm_size: 512m
+    env:
+      AUTHENTIK_SECRET_KEY: "{{ authentik_integration_secret_key }}"
+      AUTHENTIK_POSTGRESQL__HOST: "{{ authentik_integration_container_prefix }}-postgres"
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: "{{ authentik_integration_postgres_password }}"
+      AUTHENTIK_DISABLE_STARTUP_ANALYTICS: "true"
+      AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+    publish:
+      - 9000
+    network: "{{ authentik_integration_container_prefix }}-network"
+
+- name: Recover the host port picked by podman
+  containers.podman.podman_container_info:
+    name: "{{ authentik_integration_container_prefix }}-server"
+  register: _authentik_info
+
+- name: Compute the authentik URL
+  ansible.builtin.set_fact:
+    authentik_integration_http_url: http://localhost:{{ _authentik_host_port }}
+  vars:
+    _authentik_host_port: >-
+      {{ (
+           _authentik_info.containers[0].NetworkSettings.Ports
+           | dict2items
+           | selectattr('key', 'match', '^9000')
+           | map(attribute='value')
+           | flatten
+           | map(attribute='HostPort')
+           | first
+         ) }}
+
+- name: Wait for the authentik server to serve requests
+  ansible.builtin.uri:
+    url: "{{ authentik_integration_http_url }}/api/v3/root/config/"
+  register: _probe
+  until: _probe.status == 200
+  retries: 60
+  delay: 5
+  changed_when: false
+
+- name: Start the authentik worker container
+  containers.podman.podman_container:
+    name: "{{ authentik_integration_container_prefix }}-worker"
+    state: started
+    image: "{{ authentik_integration_image }}"
+    command: worker
+    shm_size: 512m
+    env:
+      AUTHENTIK_SECRET_KEY: "{{ authentik_integration_secret_key }}"
+      AUTHENTIK_BOOTSTRAP_TOKEN: "{{ authentik_integration_bootstrap_token }}"
+      AUTHENTIK_BOOTSTRAP_PASSWORD: "{{ authentik_integration_bootstrap_token }}"
+      AUTHENTIK_POSTGRESQL__HOST: "{{ authentik_integration_container_prefix }}-postgres"
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: "{{ authentik_integration_postgres_password }}"
+      AUTHENTIK_DISABLE_STARTUP_ANALYTICS: "true"
+      AUTHENTIK_DISABLE_UPDATE_CHECK: "true"
+      AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+    network: "{{ authentik_integration_container_prefix }}-network"
+
+- name: Wait for the bootstrap token to be usable
+  block:
+    - name: Wait for all blueprints to be applied
+      ansible.builtin.uri:
+        url: "{{ authentik_integration_http_url }}/api/v3/managed/blueprints/?page_size=100"
+        headers:
+          Authorization: Bearer {{ authentik_integration_bootstrap_token }}
+      register: _probe
+      until:
+        - _probe.status == 200
+        - >-
+          _probe.json.results
+          | rejectattr('status', 'in', ['successful', 'error'])
+          | list
+          | length == 0
+      # oobe fails because we pass the bootstrap password
+      failed_when: >-
+        _probe.json.results
+        | rejectattr('path', 'equalto', 'default/flow-oobe.yaml')
+        | selectattr('status', 'equalto', 'error')
+        | list | length > 0
+      retries: 60
+      delay: 5
+      changed_when: false
+  rescue:
+    - name: Gather container states
+      containers.podman.podman_container_info:
+        name: "{{ authentik_integration_container_prefix }}-{{ item }}"
+      loop:
+        - server
+        - worker
+        - postgres
+      register: _states
+      failed_when: false
+
+    - name: Show container states
+      ansible.builtin.debug:
+        msg: >-
+          {{ item.containers[0].Name }}:
+          {{ item.containers[0].State.Status }},
+          exit code {{ item.containers[0].State.ExitCode }}
+      loop: "{{ _states.results }}"
+      when: item.containers | length > 0
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Retrieve container logs
+      ansible.builtin.command:
+        cmd: podman logs --tail 25 {{ authentik_integration_container_prefix }}-{{ item }}
+      loop:
+        - server
+        - worker
+        - postgres
+      register: _logs
+      changed_when: false
+      failed_when: false
+
+    - name: Show container logs
+      ansible.builtin.debug:
+        msg: "{{ ('\n' ~ item.stdout_lines | join('\n')) if item.stdout_lines else '(no output)' }}"
+      loop: "{{ _logs.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Abort the setup
+      ansible.builtin.fail:
+        msg: Authentik failed to come up properly
