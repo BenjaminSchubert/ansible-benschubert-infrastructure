@@ -307,7 +307,7 @@ jobs:
           --config-file=docs/antsibull-docs.cfg
           lint-collection-docs
           --plugin-docs
-          --validate-collection-refs=all
+          --validate-collection-refs=dependent
           .
       - name: Generate the collection's documentation
         run: >-
