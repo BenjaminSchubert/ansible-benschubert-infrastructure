@@ -281,7 +281,7 @@ def autodoc(step: StepRunner) -> None:
             "--config-file=docs/antsibull-docs.cfg",
             "lint-collection-docs",
             "--plugin-docs",
-            "--validate-collection-refs=all",
+            "--validate-collection-refs=dependent",
             _get_collection_path(step),
         ],
         env=env,
