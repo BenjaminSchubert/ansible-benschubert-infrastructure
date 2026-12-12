@@ -20,6 +20,8 @@
     - src: mimir.yml.j2
       dst: mimir.yml
     - src: "{{ monitoring_mimir_alertmanager_config_template }}"
+      dst: alertmanager/anonymous.yml
+    - src: "{{ monitoring_mimir_alertmanager_config_template }}"
       dst: alertmanager-fallback-config.yml
 
 - name: Create the Mimir secrets
