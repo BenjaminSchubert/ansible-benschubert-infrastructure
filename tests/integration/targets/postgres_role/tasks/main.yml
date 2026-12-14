@@ -46,7 +46,8 @@
         postgres_integration_secret: "{{ postgres_integration_secret }}"
         postgres_integration_image: "{{ postgres_integration_image }}"
         postgres_integration_data_path: "{{ postgres_integration_data_path }}"
-        postgres_integration_monitoring_config_path: "{{ postgres_integration_monitoring_config_path }}"
+        postgres_integration_monitoring_config_path: >-
+          {{ postgres_integration_monitoring_config_path }}
         postgres_integration_database: "{{ postgres_integration_database }}"
         postgres_integration_user: "{{ postgres_integration_user }}"
         # Role arguments shared by every scenario deploy, passed as host

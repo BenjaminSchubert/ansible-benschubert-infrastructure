@@ -1,5 +1,5 @@
 ---
 postgres_autoupgrade: false
 postgres_image: docker.io/library/postgres:latest
-postgres_upgrade_remove_old_cluster: false
+postgres_upgrade_remove_old_datadir: false
 postgres_upgrade_use_links: false

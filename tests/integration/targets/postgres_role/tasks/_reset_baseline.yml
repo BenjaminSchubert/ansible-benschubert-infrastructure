@@ -1,0 +1,38 @@
+---
+# Reset to a fresh 18 cluster with a canary row, for scenarios that
+# need a known baseline.
+
+- name: Stop the postgres service
+  ansible.builtin.systemd_service:
+    name: "{{ postgres_integration_container }}"
+    state: stopped
+
+- name: Remove the previous scenario's clusters
+  ansible.builtin.file:
+    path: "{{ postgres_integration_data_path }}"
+    state: absent
+
+- name: Redeploy fresh on 18
+  ansible.builtin.import_tasks: _deploy_scenario.yml
+  vars:
+    scenario_image: "{{ postgres_integration_image }}"
+    scenario_verify_canary: false
+
+- name: Insert a canary row to track data across the scenario
+  ansible.builtin.command:
+    cmd: >-
+      podman exec "{{ postgres_integration_container }}"
+      psql -U "{{ postgres_integration_user }}" -d "{{ postgres_integration_database }}"
+      -c "CREATE TABLE IF NOT EXISTS integration_canary (id int);
+          INSERT INTO integration_canary VALUES (42);"
+  changed_when: true
+
+- name: Verify the canary row is present
+  ansible.builtin.command:
+    cmd: >-
+      podman exec "{{ postgres_integration_container }}"
+      psql -U "{{ postgres_integration_user }}" -d "{{ postgres_integration_database }}"
+      -t -A -c "SELECT id FROM integration_canary;"
+  register: _canary
+  changed_when: false
+  failed_when: _canary.stdout | trim != "42"

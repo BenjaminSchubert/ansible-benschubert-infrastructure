@@ -1,31 +1,28 @@
 ---
-- name: Get the currently running postgres container for {{ postgres_database }}
-  become: true
-  containers.podman.podman_container_info:
-    name: "{{ postgres_container }}"
-  register: _pg_running
-
-- name: Get the digest for the currently running Postgres container for {{ postgres_database }}
-  ansible.builtin.set_fact:
-    _pg_current_sha: {{ _pg_running.containers | map(attribute='ImageDigest') | first }}
-
-- name: Ensure the current image digest is known for {{ postgres_database }}
-  ansible.builtin.assert:
-    that: _pg_current_sha | default('') is match('^sha256:')
-    fail_msg: >-
-      The image of the currently running {{ postgres_container }} container
-      could not be resolved to a registry digest (got
-      '{{ _pg_current_sha | default("") }}').
-
 - name: Refuse to keep old linked database files around for {{ postgres_database }}
   ansible.builtin.assert:
     that:
-      - not (postgres_upgrade_use_links | bool and not postgres_upgrade_remove_old_cluster | bool)
+      - not (postgres_upgrade_use_links | bool and not postgres_upgrade_remove_old_datadir | bool)
     fail_msg: >-
       postgres_upgrade_use_links=true requires
-      postgres_upgrade_remove_old_cluster=true: while the old cluster is
-      linked, the new cluster shares its inodes, so the old cluster must
+      postgres_upgrade_remove_old_datadir=true: while the old data is
+      linked, the new data shares its inodes, so the old database must
       never be started or modified. Either disable links or enable removal.
+
+- name: Refuse leftover target datadirs for {{ postgres_database }}
+  become: true
+  ansible.builtin.stat:
+    path: "{{ postgres_data_path }}/{{ _postgres_target_major }}/docker"
+  register: _postgres_new_datadir
+
+- name: Report leftover target datadir for {{ postgres_database }}
+  ansible.builtin.fail:
+    msg: >-
+      {{ postgres_data_path }}/{{ _postgres_target_major }}/docker already
+      exists, but the current database is at
+      {{ postgres_data_path }}/{{ _postgres_current_major }}/docker.
+      This is residue from a partially completed (or attempted) upgrade.
+  when: _postgres_new_datadir.stat.exists
 
 - name: Stop the postgres service for {{ postgres_database }}
   become: true
@@ -33,62 +30,15 @@
     name: "{{ postgres_container }}"
     state: stopped
 
+- name: Mark the upgrade as in progress for {{ postgres_database }}
+  become: true
+  ansible.builtin.file:
+    path: "{{ postgres_data_path }}/.pg-autoupgrade-in-progress"
+    state: touch
+    mode: "0o600"
+
 - name: Upgrade the PostgreSQL database for {{ postgres_database }}
   block:
-    - name: Move the current database aside for {{ postgres_database }}
-      become: true
-      ansible.builtin.command:
-        cmd: mv {{ postgres_data_path }}/data {{ postgres_data_path }}/data.staging
-        creates: "{{ postgres_data_path }}/data.staging"
-        removes: "{{ postgres_data_path }}/data"
-
-    - name: Check for leftover new-database residue for {{ postgres_database }}
-      become: true
-      ansible.builtin.stat:
-        path: "{{ postgres_data_path }}/data"
-      register: _residue
-
-    - name: Refuse to upgrade on top of leftover residue for {{ postgres_database }}
-      ansible.builtin.assert:
-        that: not _residue.stat.exists
-        fail_msg: >-
-          {{ postgres_data_path }}/data still exists while data.staging is
-          present: a previous upgrade attempt of {{ postgres_container }}
-          left a partially removed new database behind. Inspect and remove
-          {{ postgres_data_path }}/data manually.
-
-      # Checksum state must match across the upgrade (pg_upgrade refuses
-      # a mismatch), and defaults differ: <=17 default off, 18+ default
-      # on. Detect from the old database instead of guessing.
-    - name: Read the old databases's control data for {{ postgres_database }}
-      become: true
-      ansible.builtin.command:
-        cmd: >-
-          podman run
-            --rm
-            --entrypoint ''
-            --user postgres
-            --userns auto:size=1000
-            --network none
-            --cap-drop all
-            --read-only
-            --volume {{ postgres_data_path }}:/upgrade:rw,Z,idmap=uids=@0-999-1;gids=@0-999-1
-            {{ _pg_current_sha }}
-            /usr/lib/postgresql/{{ _postgres_current_major }}/bin/pg_controldata
-            /upgrade/data.staging
-      changed_when: false
-      register: _controldata
-
-    - name: Resolve the old database's checksum state for {{ postgres_database }}
-      ansible.builtin.set_fact:
-        _pg_checksums_on: >-
-          {{
-            _controldata.stdout
-            | regex_findall('Data page checksum version:\\s+(\\d+)')
-            | first
-            | int(0) > 0
-          }}
-
     - name: Initialize an empty new database for {{ postgres_database }}
       become: true
       ansible.builtin.command:
@@ -102,12 +52,11 @@
             --cap-drop all
             --read-only
             --volume {{ postgres_data_path }}:/upgrade:rw,Z,idmap=uids=@0-999-1;gids=@0-999-1
-            {{ _pg_target_image.images[0].Id }}
+            {{ _postgres_target_image.image[0].Id }}
             initdb
-              -D /upgrade/data
+              -D /upgrade/{{ _postgres_target_major }}/docker
               --username='{{ postgres_user }}'
               {{ postgres_initdb_args | default('') }}
-              {{ '' if _pg_checksums_on else '--no-data-checksums' }}
       changed_when: true
 
     - name: Run pg_upgrade for {{ postgres_database }}
@@ -124,70 +73,50 @@
             --read-only
             --workdir /upgrade
             --volume {{ postgres_data_path }}:/upgrade:rw,Z,idmap=uids=@0-999-1;gids=@0-999-1
-            --mount type=image,source={{ _pg_current_sha }},destination=/old-root,rw=false
-            {{ _pg_target_image.images[0].Id }}
+            --mount type=image,source={{ _postgres_current_digest }},destination=/old-root,rw=false
+            {{ _postgres_target_image.image[0].Id }}
             pg_upgrade
               --username {{ postgres_user }}
               --old-bindir /old-root/usr/lib/postgresql/{{ _postgres_current_major }}/bin
               --new-bindir /usr/lib/postgresql/{{ _postgres_target_major }}/bin
-              --old-datadir /upgrade/data.staging
-              --new-datadir /upgrade/data
+              --old-datadir /upgrade/{{ _postgres_current_major }}/docker
+              --new-datadir /upgrade/{{ _postgres_target_major }}/docker
               {{ '--link' if postgres_upgrade_use_links | bool else '' }}
       changed_when: true
-      register: _pg_upgrade
+      register: _postgres_upgrade
 
     - name: Show pg_upgrade output for {{ postgres_database }}
       ansible.builtin.debug:
-        var: _pg_upgrade.stdout_lines
+        var: _postgres_upgrade.stdout_lines
 
-    - name: Drop the generated cleanup script from the new database for {{ postgres_database }}
+    - name: Drop the postgres-provided cleanup script for {{ postgres_database }}
       become: true
       ansible.builtin.file:
-        path: "{{ postgres_data_path }}/data/delete_old_cluster.sh"
+        path: "{{ postgres_data_path }}/delete_old_cluster.sh"
         state: absent
 
-    - name: Move the old database under the new one for {{ postgres_database }}
+    - name: Delete the in-progress upgrade marker for {{ postgres_database }}
       become: true
-      ansible.builtin.command:
-        cmd: mv {{ postgres_data_path }}/data.staging {{ postgres_data_path }}/data/old
-        creates: "{{ postgres_data_path }}/data/old"
-        removes: "{{ postgres_data_path }}/data.staging"
+      ansible.builtin.file:
+        path: "{{ postgres_data_path }}/.pg-autoupgrade-in-progress"
+        state: absent
   rescue:
-    - name: Check for the old data for {{ postgres_database }}
-      become: true
-      ansible.builtin.stat:
-        path: "{{ postgres_data_path }}/data.staging"
-      register: _staging_still_present
-
-    # The ONLY situation in which the new data dir may be destroyed:
-    # the old database is still present in .staging, i.e. fully intact.
-    - name: Discard the partially created new cluster for {{ postgres_database }}
+    - name: Remove the partially created new database for {{ postgres_database }}
       become: true
       ansible.builtin.file:
-        path: "{{ postgres_data_path }}/data"
+        path: "{{ postgres_data_path }}/{{ _postgres_target_major }}/docker"
         state: absent
-      when: _staging_still_present.stat.exists
 
-    # Guarded on .staging existing, so this is a no-op if the failure happened later
-    - name: Restore the old cluster to the canonical path for {{ postgres_database }}
+    - name: Delete the in-progress upgrade marker for {{ postgres_database }}
       become: true
-      ansible.builtin.command:
-        cmd: mv {{ postgres_data_path }}/data.staging {{ postgres_data_path }}/data
-        creates: "{{ postgres_data_path }}/data"
-        removes: "{{ postgres_data_path }}/data.staging"
-      when: _staging_still_present.stat.exists
+      ansible.builtin.file:
+        path: "{{ postgres_data_path }}/.pg-autoupgrade-in-progress"
+        state: absent
 
     - name: Report the failed upgrade for {{ postgres_database }}
       ansible.builtin.fail:
         msg: >-
-          pg_upgrade from {{ _postgres_current_major }} to {{ _postgres_target_major }} failed.
-          {% if _staging_still_present.stat.exists %}
-          The old cluster was restored to {{ postgres_data_path }}/data.
-          The service is left stopped.
-          Fix the cause and re-run the playbook with the same
-          postgres_autoupgrade=true flag to retry.
-          {% else %}
-          The failure happened after the old cluster had already been moved
-          into {{ postgres_data_path }}/data/old.
-          Unable to recover automatically.
-          {% endif %}
+          pg_upgrade from {{ _postgres_current_major }} to
+          {{ _postgres_target_major }} failed. The old database at
+          {{ postgres_data_path }}/{{ _postgres_current_major }}/docker is clean.
+          The service is stopped.

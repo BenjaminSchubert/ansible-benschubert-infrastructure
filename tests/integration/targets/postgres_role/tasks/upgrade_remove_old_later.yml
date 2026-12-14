@@ -4,13 +4,13 @@
 # that performed the upgrade.
 
 - name: Remove the parked old cluster on a later run
-  ansible.builtin.import_tasks: _shared.yml
+  ansible.builtin.import_tasks: _deploy_scenario.yml
   vars:
-    scenario_image: "{{ postgres_integration_image_18 }}"
+    scenario_image: "{{ postgres_integration_image_19 }}"
     scenario_remove_old: true
 
 - name: Verify the old cluster is gone
   ansible.builtin.stat:
-    path: "{{ postgres_integration_data_path }}/data/old"
+    path: "{{ postgres_integration_data_path }}/18/docker"
   register: _old_cluster_gone
   failed_when: _old_cluster_gone.stat.exists

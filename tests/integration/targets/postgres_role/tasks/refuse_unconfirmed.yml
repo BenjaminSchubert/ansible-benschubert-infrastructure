@@ -5,6 +5,6 @@
 - name: Refuse an unconfirmed major upgrade
   ansible.builtin.import_tasks: _refusal.yml
   vars:
-    scenario_image: "{{ postgres_integration_image_18 }}"
-    scenario_reason: "unconfirmed major upgrade"
-    scenario_expected_major: 17
+    scenario_image: "{{ postgres_integration_image_19 }}"
+    scenario_reason: unconfirmed major upgrade
+    scenario_expected_major: 18

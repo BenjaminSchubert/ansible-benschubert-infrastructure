@@ -7,9 +7,10 @@ postgres_integration_target: postgres-integration-target
 postgres_integration_target_image: quay.io/podman/stable:v5
 postgres_integration_target_python: /usr/bin/python3
 
-postgres_integration_image: docker.io/library/postgres:17
-postgres_integration_image_16: docker.io/library/postgres:16
-postgres_integration_image_18: docker.io/library/postgres:18
+# Baseline is 18 (the oldest major with the versioned datadir layout).
+# 17 is used ONLY as a refused downgrade target; never deployed.
+postgres_integration_image: docker.io/library/postgres:18
+postgres_integration_image_17: docker.io/library/postgres:17
 postgres_integration_image_19: docker.io/library/postgres:19
 postgres_integration_data_path: /opt/postgres-integration
 postgres_integration_monitoring_config_path: /opt/monitoring/grafana
