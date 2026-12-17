@@ -36,7 +36,6 @@
         ansible_user: root
         ansible_python_interpreter: "{{ postgres_integration_target_python }}"
         postgres_container: "{{ postgres_container }}"
-        postgres_integration_secret: "{{ postgres_integration_secret }}"
         postgres_integration_image: "{{ postgres_integration_image }}"
         postgres_integration_data_path: "{{ postgres_integration_data_path }}"
         postgres_integration_monitoring_config_path: >-
@@ -48,7 +47,7 @@
         postgres_data_path: "{{ postgres_integration_data_path }}"
         postgres_database: "{{ postgres_integration_database }}"
         postgres_user: "{{ postgres_integration_user }}"
-        postgres_password_secret: "{{ postgres_integration_secret }}"
+        postgres_password_secret: "{{ postgres_password_secret }}"
         monitoring_grafana_config_path: "{{ postgres_integration_monitoring_config_path }}"
 
     - name: Deploy the containers.conf override into the target
@@ -60,8 +59,8 @@
 
     - name: Ensure the podman password secret exists
       containers.podman.podman_secret:
-        name: "{{ postgres_integration_secret }}"
-        data: "{{ postgres_integration_password }}"
+        name: "{{ postgres_password_secret }}"
+        data: password
         state: present
       delegate_to: "{{ postgres_integration_target }}"
 
