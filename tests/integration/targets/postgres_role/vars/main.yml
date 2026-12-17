@@ -2,6 +2,7 @@
 postgres_container: postgres-integration
 postgres_network: postgres-integration-network
 postgres_password_secret: postgres-integration-password
+postgres_user: integration
 
 postgres_integration_target: postgres-integration-target
 postgres_integration_target_image: quay.io/podman/stable:v5
@@ -15,4 +16,3 @@ postgres_integration_data_path: /opt/postgres-integration
 postgres_integration_monitoring_config_path: /opt/monitoring/grafana
 
 postgres_integration_database: integration
-postgres_integration_user: integration

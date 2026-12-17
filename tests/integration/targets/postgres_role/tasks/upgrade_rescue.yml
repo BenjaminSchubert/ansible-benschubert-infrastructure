@@ -27,7 +27,6 @@
       vars:
         postgres_data_path: "{{ postgres_integration_data_path }}"
         postgres_database: "{{ postgres_integration_database }}"
-        postgres_user: "{{ postgres_integration_user }}"
         monitoring_grafana_config_path: "{{ postgres_integration_monitoring_config_path }}"
         postgres_image: "{{ postgres_integration_image_19 }}"
         postgres_autoupgrade: true

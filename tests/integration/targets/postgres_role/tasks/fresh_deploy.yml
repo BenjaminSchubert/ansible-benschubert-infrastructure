@@ -41,7 +41,6 @@
   vars:
     postgres_data_path: "{{ postgres_integration_data_path }}"
     postgres_database: "{{ postgres_integration_database }}"
-    postgres_user: "{{ postgres_integration_user }}"
     monitoring_grafana_config_path: "{{ postgres_integration_monitoring_config_path }}"
     postgres_image: "{{ postgres_integration_image }}"
 
@@ -58,7 +57,7 @@
   ansible.builtin.command:
     cmd: >-
       podman exec "{{ postgres_container }}"
-      psql -U "{{ postgres_integration_user }}" -d "{{ postgres_integration_database }}"
+      psql -U "{{ postgres_user }}" -d "{{ postgres_integration_database }}"
       -c "CREATE TABLE IF NOT EXISTS integration_canary (id int);
           INSERT INTO integration_canary VALUES (42);"
   changed_when: true
@@ -67,7 +66,7 @@
   ansible.builtin.command:
     cmd: >-
       podman exec "{{ postgres_container }}"
-      psql -U "{{ postgres_integration_user }}" -d "{{ postgres_integration_database }}"
+      psql -U "{{ postgres_user }}" -d "{{ postgres_integration_database }}"
       -t -A -c "SELECT id FROM integration_canary;"
   register: _canary
   changed_when: false

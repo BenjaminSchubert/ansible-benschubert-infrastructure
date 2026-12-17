@@ -41,12 +41,11 @@
         postgres_integration_monitoring_config_path: >-
           {{ postgres_integration_monitoring_config_path }}
         postgres_integration_database: "{{ postgres_integration_database }}"
-        postgres_integration_user: "{{ postgres_integration_user }}"
         # Role arguments shared by every scenario deploy, passed as host
         # vars so import_role calls in scenario files do not repeat them.
         postgres_data_path: "{{ postgres_integration_data_path }}"
         postgres_database: "{{ postgres_integration_database }}"
-        postgres_user: "{{ postgres_integration_user }}"
+        postgres_user: "{{ postgres_user }}"
         postgres_password_secret: "{{ postgres_password_secret }}"
         monitoring_grafana_config_path: "{{ postgres_integration_monitoring_config_path }}"
 
