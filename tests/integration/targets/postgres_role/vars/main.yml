@@ -1,6 +1,6 @@
 ---
 postgres_container: postgres-integration
-postgres_integration_network: postgres-integration-network
+postgres_network: postgres-integration-network
 postgres_integration_secret: postgres-integration-password
 
 postgres_integration_target: postgres-integration-target

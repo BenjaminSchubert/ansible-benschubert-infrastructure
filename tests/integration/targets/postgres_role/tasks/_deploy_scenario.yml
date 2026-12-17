@@ -8,8 +8,6 @@
   ansible.builtin.import_role:
     name: benschubert.infrastructure.postgres
   vars:
-    # postgres_container: "{{ postgres_container_container }}"
-    postgres_network: "{{ postgres_integration_network }}"
     postgres_data_path: "{{ postgres_integration_data_path }}"
     postgres_database: "{{ postgres_integration_database }}"
     postgres_user: "{{ postgres_integration_user }}"

@@ -25,7 +25,6 @@
       # Explicit args: delegated imports cannot rely on host vars of the
       # delegated host (ansible-core 2.19 restricts variable resolution).
       vars:
-        postgres_network: "{{ postgres_integration_network }}"
         postgres_data_path: "{{ postgres_integration_data_path }}"
         postgres_database: "{{ postgres_integration_database }}"
         postgres_user: "{{ postgres_integration_user }}"

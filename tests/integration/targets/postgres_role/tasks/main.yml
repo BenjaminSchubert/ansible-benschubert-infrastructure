@@ -36,7 +36,6 @@
         ansible_user: root
         ansible_python_interpreter: "{{ postgres_integration_target_python }}"
         postgres_container: "{{ postgres_container }}"
-        postgres_integration_network: "{{ postgres_integration_network }}"
         postgres_integration_secret: "{{ postgres_integration_secret }}"
         postgres_integration_image: "{{ postgres_integration_image }}"
         postgres_integration_data_path: "{{ postgres_integration_data_path }}"
@@ -46,8 +45,6 @@
         postgres_integration_user: "{{ postgres_integration_user }}"
         # Role arguments shared by every scenario deploy, passed as host
         # vars so import_role calls in scenario files do not repeat them.
-        postgres_container: "{{ postgres_container }}"
-        postgres_network: "{{ postgres_integration_network }}"
         postgres_data_path: "{{ postgres_integration_data_path }}"
         postgres_database: "{{ postgres_integration_database }}"
         postgres_user: "{{ postgres_integration_user }}"
