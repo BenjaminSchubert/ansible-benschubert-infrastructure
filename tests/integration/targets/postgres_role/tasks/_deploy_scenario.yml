@@ -8,7 +8,7 @@
   ansible.builtin.import_role:
     name: benschubert.infrastructure.postgres
   vars:
-    postgres_container: "{{ postgres_integration_container }}"
+    # postgres_container: "{{ postgres_container_container }}"
     postgres_network: "{{ postgres_integration_network }}"
     postgres_data_path: "{{ postgres_integration_data_path }}"
     postgres_database: "{{ postgres_integration_database }}"
@@ -23,7 +23,7 @@
 
 - name: Verify the service is active
   ansible.builtin.systemd_service:
-    name: "{{ postgres_integration_container }}"
+    name: "{{ postgres_container }}"
   register: _service
   failed_when: _service.status.ActiveState != "active"
   changed_when: false
@@ -39,7 +39,7 @@
 
 - name: Verify the container passes its healthcheck
   ansible.builtin.command:
-    cmd: podman healthcheck run "{{ postgres_integration_container }}"
+    cmd: podman healthcheck run "{{ postgres_container }}"
   changed_when: false
   register: _healthcheck
   failed_when: _healthcheck.rc != 0
@@ -49,7 +49,7 @@
   # canary is inserted right after them.
   ansible.builtin.command:
     cmd: >-
-      podman exec "{{ postgres_integration_container }}"
+      podman exec "{{ postgres_container }}"
       psql -U "{{ postgres_integration_user }}" -d "{{ postgres_integration_database }}"
       -t -A -c "SELECT id FROM integration_canary;"
   register: _canary

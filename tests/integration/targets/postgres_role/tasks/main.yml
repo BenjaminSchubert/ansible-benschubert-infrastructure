@@ -4,7 +4,6 @@
     name: "{{ postgres_integration_target }}"
     state: absent
     force_delete: true
-  delegate_to: localhost
 
 - name: Run the test lifecycle
   block:
@@ -16,17 +15,12 @@
         state: started
         privileged: true
         systemd: always
-      delegate_to: localhost
 
     - name: Wait for systemd inside the target
-      # is-system-running exits nonzero on degraded/starting, so swallow
-      # the rc and let stdout drive the loop; exhausted retries still
-      # fail with the last output visible.
       ansible.builtin.command:
         cmd: >-
           podman exec {{ postgres_integration_target }}
-          sh -c 'systemctl is-system-running || true'
-      delegate_to: localhost
+            sh -c 'systemctl is-system-running || true'
       register: _systemd
       # degraded is normal inside containers. Thus both running/degraded
       until: _systemd.stdout | trim in ['running', 'degraded']
@@ -41,7 +35,7 @@
         ansible_host: "{{ postgres_integration_target }}"
         ansible_user: root
         ansible_python_interpreter: "{{ postgres_integration_target_python }}"
-        postgres_integration_container: "{{ postgres_integration_container }}"
+        postgres_container: "{{ postgres_container }}"
         postgres_integration_network: "{{ postgres_integration_network }}"
         postgres_integration_secret: "{{ postgres_integration_secret }}"
         postgres_integration_image: "{{ postgres_integration_image }}"
@@ -52,7 +46,7 @@
         postgres_integration_user: "{{ postgres_integration_user }}"
         # Role arguments shared by every scenario deploy, passed as host
         # vars so import_role calls in scenario files do not repeat them.
-        postgres_container: "{{ postgres_integration_container }}"
+        postgres_container: "{{ postgres_container }}"
         postgres_network: "{{ postgres_integration_network }}"
         postgres_data_path: "{{ postgres_integration_data_path }}"
         postgres_database: "{{ postgres_integration_database }}"
@@ -119,5 +113,4 @@
         name: "{{ postgres_integration_target }}"
         state: absent
         force_delete: true
-      delegate_to: localhost
       failed_when: false

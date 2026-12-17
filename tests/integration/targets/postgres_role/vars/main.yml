@@ -1,5 +1,5 @@
 ---
-postgres_integration_container: postgres-integration
+postgres_container: postgres-integration
 postgres_integration_network: postgres-integration-network
 postgres_integration_secret: postgres-integration-password
 
@@ -7,9 +7,8 @@ postgres_integration_target: postgres-integration-target
 postgres_integration_target_image: quay.io/podman/stable:v5
 postgres_integration_target_python: /usr/bin/python3
 
-# Baseline is 18 (the oldest major with the versioned datadir layout).
-# 17 is used ONLY as a refused downgrade target; never deployed.
 postgres_integration_image: docker.io/library/postgres:18
+# 17 is never deployed, only tested for downgrade tests
 postgres_integration_image_17: docker.io/library/postgres:17
 postgres_integration_image_19: docker.io/library/postgres:19
 postgres_integration_data_path: /opt/postgres-integration

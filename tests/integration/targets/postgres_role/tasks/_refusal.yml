@@ -6,7 +6,7 @@
   ansible.builtin.shell:
     cmd: |
       set -eu
-      systemctl show "{{ postgres_integration_container }}" -p ExecMainStartTimestamp \
+      systemctl show "{{ postgres_container }}" -p ExecMainStartTimestamp \
         > /tmp/pg-unit-ts-before
   changed_when: true
 
@@ -18,7 +18,6 @@
       # Explicit args: delegated imports cannot rely on host vars of the
       # delegated host (ansible-core 2.19 restricts variable resolution).
       vars:
-        postgres_container: "{{ postgres_integration_container }}"
         postgres_network: "{{ postgres_integration_network }}"
         postgres_data_path: "{{ postgres_integration_data_path }}"
         postgres_database: "{{ postgres_integration_database }}"
@@ -48,7 +47,7 @@
   ansible.builtin.shell:
     cmd: |
       set -eu
-      systemctl show "{{ postgres_integration_container }}" -p ExecMainStartTimestamp \
+      systemctl show "{{ postgres_container }}" -p ExecMainStartTimestamp \
         > /tmp/pg-unit-ts-after
       diff /tmp/pg-unit-ts-before /tmp/pg-unit-ts-after
   changed_when: false

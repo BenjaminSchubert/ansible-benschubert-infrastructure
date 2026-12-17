@@ -5,7 +5,7 @@
 
 - name: Verify the container does not exist before the first deploy
   ansible.builtin.command:
-    cmd: podman container exists "{{ postgres_integration_container }}"
+    cmd: podman container exists "{{ postgres_container }}"
   changed_when: false
   register: _pre_deploy_exists
   failed_when: _pre_deploy_exists.rc == 0
@@ -18,7 +18,7 @@
 
 - name: Verify the container exists after the first deploy
   ansible.builtin.command:
-    cmd: podman container exists "{{ postgres_integration_container }}"
+    cmd: podman container exists "{{ postgres_container }}"
   changed_when: false
   register: _post_first_deploy_exists
   failed_when: _post_first_deploy_exists.rc != 0
@@ -27,7 +27,7 @@
   ansible.builtin.shell:
     cmd: |
       set -eu
-      systemctl show "{{ postgres_integration_container }}" -p ExecMainStartTimestamp \
+      systemctl show "{{ postgres_container }}" -p ExecMainStartTimestamp \
         > /tmp/pg-unit-ts-before
   changed_when: true
 
@@ -39,7 +39,6 @@
   # Explicit args: delegated imports cannot rely on host vars of the
   # delegated host (ansible-core 2.19 restricts variable resolution).
   vars:
-    postgres_container: "{{ postgres_integration_container }}"
     postgres_network: "{{ postgres_integration_network }}"
     postgres_data_path: "{{ postgres_integration_data_path }}"
     postgres_database: "{{ postgres_integration_database }}"
@@ -52,7 +51,7 @@
   ansible.builtin.shell:
     cmd: |
       set -eu
-      systemctl show "{{ postgres_integration_container }}" -p ExecMainStartTimestamp \
+      systemctl show "{{ postgres_container }}" -p ExecMainStartTimestamp \
         > /tmp/pg-unit-ts-after
       diff /tmp/pg-unit-ts-before /tmp/pg-unit-ts-after
   changed_when: false
@@ -60,7 +59,7 @@
 - name: Insert a canary row to track data across upgrades
   ansible.builtin.command:
     cmd: >-
-      podman exec "{{ postgres_integration_container }}"
+      podman exec "{{ postgres_container }}"
       psql -U "{{ postgres_integration_user }}" -d "{{ postgres_integration_database }}"
       -c "CREATE TABLE IF NOT EXISTS integration_canary (id int);
           INSERT INTO integration_canary VALUES (42);"
@@ -69,7 +68,7 @@
 - name: Verify the canary row is present
   ansible.builtin.command:
     cmd: >-
-      podman exec "{{ postgres_integration_container }}"
+      podman exec "{{ postgres_container }}"
       psql -U "{{ postgres_integration_user }}" -d "{{ postgres_integration_database }}"
       -t -A -c "SELECT id FROM integration_canary;"
   register: _canary
