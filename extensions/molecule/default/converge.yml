@@ -21,60 +21,9 @@
           tags:
             - molecule-idempotence-notest
 
-    - name: Setup everything
-      block:
-        - name: Execute the main role
-          ansible.builtin.import_role:
-            name: benschubert.infrastructure.main
-      rescue:
-        - name: Gather facts for all containers
-          become: true
-          containers.podman.podman_container_info:
-          register: _containers
-
-        - name: Gather failing containers
-          ansible.builtin.set_fact:
-            _containers_failing: "{{ _containers_failing | default([]) + [item] }}"
-          loop: "{{ _containers.containers | sort(attribute='Name') }}"
-          when: >-
-            item["State"]["Status"] == "exited"
-            or item['State'].get('Health', {}).get('Status', '') not in ['healthy', '']
-          loop_control:
-            label: "{{ item['Name'] }}"
-
-        - name: Gather logs from failing containers
-          become: true
-          ansible.builtin.command:
-            cmd: podman logs --tail 20 {{ item["Name"] }}
-          changed_when: false
-          loop: "{{ _containers_failing | default([]) }}"
-          register: _container_logs
-          loop_control:
-            label: "{{ item['Name'] }}"
-
-        - name: Show all containers states
-          ansible.builtin.fail:
-            msg: |
-              Containers item:
-              {% for item in _containers.containers | sort(attribute='Name') %}
-                {% set s = item["State"] %}
-                {{ item["Name"] }}: {{ s["Status"] }} {{ s.get("Health", {}).get("Status", "-") }}
-              {% endfor %}
-
-              {% if _containers_failing | default(false) %}
-              Failing healthchecks:
-              {% for item in _containers_failing %}
-                {{ item["Name"] }}:
-                  {{ item["State"]["Health"]["Log"][-1]["Output"] | indent() }}
-              {% endfor %}
-
-              {% for item, logs in _containers_failing | zip(_container_logs.results) %}
-                {{ item["Name"] }}:
-                  {{ logs.stderr | indent() }}
-              {% endfor %}
-              {% else %}
-              All containers are healthy!
-              {% endif %}
+    - name: Execute the main role
+      ansible.builtin.import_role:
+        name: benschubert.infrastructure.main
 
     - name: Install the mail gateway
       ansible.builtin.import_role:
