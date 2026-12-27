@@ -38,7 +38,12 @@ entryPoints:
         allowEncodedSemicolon: false
         allowEncodedPercent: false
         allowEncodedQuestionMark: false
-      tls: { {%- if ingress_traefik_default_certificates_resolver %}certresolver: default{% endif -%} }
+      tls:
+{% if ingress_traefik_default_certificates_resolver %}
+        certresolver: default
+{% endif %}
+        options: default
+
 {% if ingress_traefik_web_secure_extra_configuration | default(false) %}
     {{ ingress_traefik_web_secure_extra_configuration | to_yaml | indent(4) | default("") }}
 {% endif %}
@@ -69,3 +74,10 @@ certificatesResolvers:
   default:
     {{ ingress_traefik_default_certificates_resolver | to_yaml(indent=6) }}
 {% endif %}
+
+serversTransport:
+  minVersion: VersionTLS13
+  curvePreferences:
+    - X25519MLKEM768
+    - SecP256r1MLKEM768
+    - SecP384r1MLKEM1024

@@ -73,7 +73,11 @@
         ] | path_join
       }}
     mode: "0o600"
-  loop: "{{ ingress_traefik_additional_dynamic_configuration | default([]) }}"
+  loop: >-
+    {{
+      (ingress_traefik_additional_dynamic_configuration | default([]))
+      + ["hardening.yml.j2"]
+    }}
 
 - name: Create the acme.json file to store certificates
   become: true
@@ -173,10 +177,27 @@
         TimeoutSec=5min
   register: _container
 
-- name: Ensure the Traefik container is running
-  become: true
-  ansible.builtin.systemd_service:
-    name: ingress
-    state: "{{ (_configuration.changed or _container.changed) | ternary('restarted', 'started') }}"
-    enabled: true
-    daemon_reload: "{{ _container.changed }}"
+- name: Check the health of the Traefik container
+  block:
+    - name: Ensure the Traefik container is running
+      become: true
+      ansible.builtin.systemd_service:
+        name: ingress
+        state: >-
+          {{ (_configuration.changed or _container.changed) | ternary('restarted', 'started') }}
+        enabled: true
+        daemon_reload: "{{ _container.changed }}"
+  rescue:
+    - name: Gather the logs of the Traefik service
+      become: true
+      ansible.builtin.command:
+        cmd: journalctl -u ingress.service --no-pager -n 20
+      changed_when: false
+      register: _ingress_logs
+
+    - name: And finally fail
+      ansible.builtin.fail:
+        msg: |-
+          Traefik is unhealthy:
+
+          {{ _ingress_logs.stdout }}
